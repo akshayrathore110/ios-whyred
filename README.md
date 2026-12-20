@@ -15,7 +15,7 @@ The whyred work starts at patch 0960 and lives in `whyred/`.
 
 ## The phone runs Linux
 
-This phone's main OS is Linux, not Android: Void Linux on Halium (kernel 4.19 from LineageOS's whyred sources, Android vendor partitions for the drivers). iOS boots next to Linux and never replaces it:
+This phone's main OS is Linux, not Android: [Void Linux on Halium](https://github.com/m-obeid/whyred-void) (kernel 4.19 from LineageOS's whyred sources, Android vendor partitions for the drivers). iOS boots next to Linux and never replaces it:
 
 - **Home base.** Power on, a reboot, a panic or a watchdog reset all land in Linux, reachable over SSH. `whyred/tools/to-fastboot.sh` reboots Linux into fastboot with no buttons, so a full test cycle (Linux, fastboot, iOS, back to Linux) runs from the PC without touching the phone.
 - **Storage.** The iOS root is a file, `/userdata/iosroot.img`, on Linux's ext4 `userdata`. Linux copies new roots in (`push-root.sh`) and reports where the file sits on the eMMC. XNU reads and writes those sectors directly.
@@ -81,7 +81,7 @@ There is no serial console. The kernel log streams over USB to UDP port 5140 on 
 
 ## How to do it yourself
 
-You need a Redmi Note 5 Pro (`whyred`, 4 GB) with an **unlocked bootloader** and a Linux install on the phone with SSH as root (this one runs Void Linux on Halium). On the PC: `fastboot`, `aarch64-linux-gnu-gcc`, AOSP `mkbootimg`, clang and `ld64.lld`, `apfs-fuse`, `hfsprogs`, sudo, and a GitHub account for the kernel build. Set `PHONE=root@ADDRESS` for the phone's Linux SSH.
+You need a Redmi Note 5 Pro (`whyred`, 4 GB) with an **unlocked bootloader** and a Linux install on the phone with SSH as root (this one runs [whyred-void](https://github.com/m-obeid/whyred-void), Void Linux on Halium, with its own build and install steps). On the PC: `fastboot`, `aarch64-linux-gnu-gcc`, AOSP `mkbootimg`, clang and `ld64.lld`, `apfs-fuse`, `hfsprogs`, sudo, and a GitHub account for the kernel build. Set `PHONE=root@ADDRESS` for the phone's Linux SSH.
 
 No Linux on the phone? Follow steps 1 and 2, then [Without Linux on the phone](#without-linux-on-the-phone) in place of step 3.
 
