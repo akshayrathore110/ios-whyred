@@ -131,7 +131,7 @@ fastboot -S 512M flash userdata whyred/ipsw/ios16-root.img
 ```
 
 - This wipes Android's data. If Android boots afterwards, it offers to format `userdata`, which erases the iOS root. Keep a stock MIUI package (MiFlash) for the way back.
-- Every reboot, panic reset or watchdog reset starts the boot partition, so Android. Its recovery then reports that `userdata` is unreadable: pick "Try again" or hold Power + Volume Down, never "Factory data reset".
+- Every reboot, panic reset or watchdog reset starts the boot partition, so Android, which finds no data partition it knows. Decline any factory reset or format it offers, and hold Power + Volume Down for fastboot.
 - In step 4, leave out `WHYRED_EXTENTS`, start with `whyred_rtcoff=0`, and enter fastboot with Power + Volume Down instead of `to-fastboot.sh`.
 - Rooted Android does not work in place of Linux: `/data` uses file-based encryption, so XNU would read ciphertext, and f2fs moves blocks after their positions are recorded.
 - The modem, Wi-Fi and ADSP firmware come from the stock firmware partitions, which every ROM keeps.
