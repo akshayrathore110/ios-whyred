@@ -11,7 +11,7 @@ The tree descends from two earlier ports:
 
 The whyred work starts at patch 0960 and lives in `whyred/`.
 
-> Experimental bring-up, not a usable phone OS. Many parts are missing or stubbed, and Apple's security model is mostly off. Nothing is flashed to the boot partitions: the kernel starts from RAM with `fastboot boot`, and a normal reboot returns to the Linux installed on the phone.
+> Experimental bring-up, not a usable phone OS. Many parts are missing or stubbed, and Apple's security model is mostly off. For tests the kernel starts from RAM with `fastboot boot`, and a normal reboot returns to the Linux installed on the phone. The optional [boot menu](#6-boot-menu-optional) goes into the boot partition and picks Linux or iOS at power-on.
 
 ## The phone runs Linux
 
@@ -163,9 +163,25 @@ These live on the iOS root, not in the image builder. Each one fixes a respawn l
 - Move `AegirPoster.appex` (Metal wallpaper) and `BTAudioHALPlugin.driver` out of the system folders.
 - MobileGestalt `CacheExtra` keys set to true: DeviceSupportsHaptics, camera flash, Sounds & Haptics. Details in the facts file.
 
+### 6. Boot menu (optional)
+
+One boot image can hold both systems: the shim shows a menu on the splash screen at power-on. Volume up and down move, power starts the choice, and Linux starts on its own after 10 s. Build it from the Linux `boot.img` (the [whyred-void release](https://github.com/m-obeid/whyred-void/releases) one, or your own build) and the same iOS kernel, boot-args and settings as in step 4:
+
+```sh
+WHYRED_NATIVE=1 WHYRED_EXTENTS=whyred/out/root-extents.json CMDLINE="$B" \
+    whyred/mkdual.sh whyred/out/kernel-RUN_ID/kernel.development.sweet LINUX_BOOT_IMG
+fastboot boot whyred/out/dual-boot.img           # test first: nothing is flashed
+fastboot flash boot whyred/out/dual-boot.img     # then make it the phone's boot image
+```
+
+- Back up the boot partition before the first flash. To remove the menu, flash the plain Linux `boot.img` again.
+- The iOS kernel and boot-args now live in the boot partition: a new kernel means `mkdual.sh` and another flash. `fastboot boot` of a plain `mkboot.sh` image still works for tests.
+- Known gap: iOS started from the menu has no USB (no SSH or kernel log over the cable). ABL powers up USB only in fastboot mode, so use `fastboot boot` when you need the cable.
+- Details: [whyred/shim/README.md](whyred/shim/README.md#boot-menu-dual-image) and the "Boot menu" section of the facts file.
+
 ### Back to Linux
 
-A normal reboot (`ssh root@192.168.7.2 /sbin/reboot`) lands in the phone's Linux. Panics reboot after 60 s (`panicreset=60`), and a missing root reboots after 120 s. Hold power + volume down for fastboot. Keep presses on the keys under 4 s: the PMIC resets the phone on longer holds.
+A normal reboot (`ssh root@192.168.7.2 /sbin/reboot`) lands in the phone's Linux, or in the boot menu when it is flashed. Panics reboot after 60 s (`panicreset=60`), and a missing root reboots after 120 s. Hold power + volume down for fastboot. Keep presses on the keys under 4 s: the PMIC resets the phone on longer holds.
 
 ## Repository layout
 
