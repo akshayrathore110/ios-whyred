@@ -83,6 +83,8 @@ There is no serial console. The kernel log streams over USB to UDP port 5140 on 
 
 You need a Redmi Note 5 Pro (`whyred`, 4 GB) with an **unlocked bootloader** and a Linux install on the phone with SSH as root (this one runs Void Linux on Halium). On the PC: `fastboot`, `aarch64-linux-gnu-gcc`, AOSP `mkbootimg`, clang and `ld64.lld`, `apfs-fuse`, `hfsprogs`, sudo, and a GitHub account for the kernel build. Set `PHONE=root@ADDRESS` for the phone's Linux SSH.
 
+No Linux on the phone? Follow steps 1 and 2, then [Without Linux on the phone](#without-linux-on-the-phone) in place of step 3.
+
 If fastboot uploads fail on your xHCI ports, turn off LPM for the device and replug:
 
 ```sh
@@ -118,6 +120,22 @@ On the phone's Linux, reserve the file once: `fallocate -l 16G /userdata/iosroot
 ```sh
 whyred/tools/push-root.sh                # copy, record extents in whyred/out/root-extents.json, check raw sectors
 ```
+
+### Without Linux on the phone
+
+Phone Linux only stores the root as a file inside `userdata`. Without a `root-extents` property in the ADT, the kernel uses the whole partition named by `emmcroot=` as the root, so the HFS+ image goes straight onto `userdata`:
+
+```sh
+# Power + Volume Down for fastboot
+fastboot -S 512M flash userdata whyred/ipsw/ios16-root.img
+```
+
+- This wipes Android's data. If Android boots afterwards, it offers to format `userdata`, which erases the iOS root. Keep a stock MIUI package (MiFlash) for the way back.
+- Every reboot, panic reset or watchdog reset starts the boot partition, so Android. Its recovery then reports that `userdata` is unreadable: pick "Try again" or hold Power + Volume Down, never "Factory data reset".
+- In step 4, leave out `WHYRED_EXTENTS`, start with `whyred_rtcoff=0`, and enter fastboot with Power + Volume Down instead of `to-fastboot.sh`.
+- Rooted Android does not work in place of Linux: `/data` uses file-based encryption, so XNU would read ciphertext, and f2fs moves blocks after their positions are recorded.
+- The modem, Wi-Fi and ADSP firmware come from the stock firmware partitions, which every ROM keeps.
+- Status: whole-partition roots booted on `cache` with a test root (facts file, "XNU root on the eMMC"). The full 16 GiB root on raw `userdata` is untested.
 
 ### 4. Build the boot image and boot
 
