@@ -1,0 +1,257 @@
+diff --git a/bsd/dev/sweet_emmc.c b/bsd/dev/sweet_emmc.c
+index 2472f90..f43db0e 100755
+--- a/bsd/dev/sweet_emmc.c
++++ b/bsd/dev/sweet_emmc.c
+@@ -58,6 +58,16 @@ extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
+ #define GCC_APPS_CBCR           0x004u
+ #define GCC_AHB_CBCR            0x008u
+ 
++/* GCC SDCC2 (SD card slot, sdhci@c084000): same CBCR offsets in its window */
++#define SDHC2_PA                0x0c084000u
++#define GCC_SDCC2_PA            0x114000u
++#define GCC_SDCC2_CMD_RCGR      0x010u
++#define GCC_SDCC2_CFG_RCGR      0x014u
++#define RESP1                   0x14
++#define RESP2                   0x18
++#define RESP3                   0x1c
++#define PRESENT_CARD_PRESENT    (1u << 18)
++
+ /* SDHCI standard registers */
+ #define BLKSZ_CNT               0x04
+ #define ARG                     0x08
+@@ -125,6 +135,7 @@ static struct {
+ 	uint64_t *ext_len;
+ 	uint64_t *ext_logical;          /* first logical sector of the extent */
+ 	bool writable;
++	bool is_sd;                           /* sweetsd=1: SDCC2 + SD card instead of eMMC */
+ 	int bmajor, cmajor;
+ 	dev_t bdev;
+ 	bool ready;
+@@ -221,6 +232,34 @@ cmd_nodata(uint32_t cmd, uint32_t arg, uint32_t *resp)
+ 	return 0;
+ }
+ 
++/* Command with a full response register readback (R2/R3/R7): resp may be NULL. */
++static int
++cmd_resp(uint32_t cmd, uint32_t arg, uint32_t resp[4])
++{
++	uint32_t sts;
++	int error = lines_idle(1);
++	if (error) {
++		return error;
++	}
++	hc_wr(INTSTS, 0xffffffffu);
++	hc_wr(ARG, arg);
++	hc_wr(XFER_CMD, cmd << 16);
++	error = wait_int(INT_CMD_DONE, CMD_TIMEOUT_NS, &sts);
++	if (error) {
++		hc_wr(INTSTS, 0xffffffffu);
++		reset_cmd_dat();
++		return error;
++	}
++	hc_wr(INTSTS, INT_CMD_DONE);
++	if (resp) {
++		resp[0] = hc_rd(RESP0);
++		resp[1] = hc_rd(RESP1);
++		resp[2] = hc_rd(RESP2);
++		resp[3] = hc_rd(RESP3);
++	}
++	return 0;
++}
++
+ /* After a failed transfer: stop any open-ended read and wait for the card to return to tran. */
+ static void
+ recover(void)
+@@ -368,9 +407,124 @@ emmc_write_mapped(uint64_t ls, uint32_t count)
+ 	return emmc_xfer(se.first + ps, count, true);
+ }
+ 
++/*
++ * SD card on SDCC2 (sweetsd=1): enable the GCC branches and the RCG on XO,
++ * reset the host, then run the SD init sequence (CMD0/8, ACMD41, CMD2/3/9/7,
++ * ACMD6 4-bit). The eMMC path beside it relies on ABL leaving SDCC1 clocked
++ * at HS200; nothing clocks SDCC2 for us, so do it explicitly (the same
++ * pattern sweet_syna uses for the QUP1 I2C clocks).
++ */
++static int
++sd_take_over(void)
++{
++	uint32_t resp[4] = {0};
++	unsigned i;
++
++	hc_wr(GCC_APPS_CBCR, hc_rd(GCC_APPS_CBCR) | 1u);
++	hc_wr(GCC_AHB_CBCR, hc_rd(GCC_AHB_CBCR) | 1u);
++	hc_wr(GCC_SDCC2_CFG_RCGR, 0x1u);              /* XO source, as the QUP1 setup */
++	hc_wr(GCC_SDCC2_CMD_RCGR, hc_rd(GCC_SDCC2_CMD_RCGR) | 1u);
++	for (i = 0; i < 5000; i++) {
++		if (!(*(volatile uint32_t *)(se.gcc + GCC_APPS_CBCR) & (1u << 31)) &&
++		    !(*(volatile uint32_t *)(se.gcc + GCC_AHB_CBCR) & (1u << 31)) &&
++		    !(*(volatile uint32_t *)(se.gcc + GCC_SDCC2_CMD_RCGR) & 1u)) {
++			break;
++		}
++		delay(1);
++	}
++	if ((*(volatile uint32_t *)(se.gcc + GCC_APPS_CBCR) & (1u << 31)) ||
++	    (*(volatile uint32_t *)(se.gcc + GCC_AHB_CBCR) & (1u << 31))) {
++		printf("SWEET eMMC: SDCC2 clocks stay off (apps 0x%x ahb 0x%x)\n",
++		    *(volatile uint32_t *)(se.gcc + GCC_APPS_CBCR),
++		    *(volatile uint32_t *)(se.gcc + GCC_AHB_CBCR));
++		return ENXIO;
++	}
++	if (!(hc_rd(PRESENT) & PRESENT_CARD_PRESENT)) {
++		printf("SWEET eMMC: no SD card (present 0x%x)\n", hc_rd(PRESENT));
++		return ENXIO;
++	}
++	hc_wr(CLKCTL, hc_rd(CLKCTL) | (7u << 24));    /* reset cmd/dat/all */
++	for (i = 0; i < 100000 && (hc_rd(CLKCTL) & (7u << 24)); i++) {
++		delay(1);
++	}
++	hc_wr(CLKCTL, (24u << 8) | (1u << 2));        /* ~400 kHz init clock */
++	for (i = 0; i < 10000 && !(hc_rd(CLKCTL) & (1u << 1)); i++) {
++		delay(1);
++	}
++	if (!(hc_rd(CAPS0) & (1u << 19))) {
++		printf("SWEET eMMC: SD host has no ADMA2 (caps0 0x%x)\n", hc_rd(CAPS0));
++		return ENXIO;
++	}
++	hc_wr(HOSTCTL, (hc_rd(HOSTCTL) & ~0x1eu) | 0x10u);   /* ADMA2 64-bit, 1-bit bus for now */
++	hc_wr(SIGEN, 0);
++	hc_wr(INTEN, hc_rd(INTEN) | 0xf3ff0003u);
++	hc_wr(INTSTS, 0xffffffffu);
++
++	if (cmd_resp(0u, 0, NULL)) {                 /* CMD0 GO_IDLE */
++		printf("SWEET eMMC: SD CMD0 failed\n");
++		return ENXIO;
++	}
++	if (cmd_resp(CMD_R1(8), 0x1aau, resp) || (resp[0] & 0xffu) != 0xaau) {
++		printf("SWEET eMMC: SD CMD8 failed (resp 0x%x)\n", resp[0]);
++		return ENXIO;
++	}
++	for (i = 0; i < 1000; i++) {
++		if (cmd_resp(CMD_R1(55), 0, NULL)) {
++			break;
++		}
++		if (cmd_resp((41u << 8) | 0x03u, 0x40ff8000u, resp) == 0 &&
++		    (resp[0] & (1u << 31))) {
++			break;
++		}
++		delay(1000);
++	}
++	if (!(resp[0] & (1u << 31))) {
++		printf("SWEET eMMC: SD ACMD41 never ready (ocr 0x%x)\n", resp[0]);
++		return ENXIO;
++	}
++	uint32_t cid[4] = {0}, csd[4] = {0};
++	if (cmd_resp((2u << 8) | 0x01u, 0, cid) || cmd_resp(CMD_R1(3), 0, resp)) {
++		printf("SWEET eMMC: SD CMD2/3 failed\n");
++		return ENXIO;
++	}
++	se.rca = resp[0] >> 16;
++	if (!se.rca || cmd_resp((9u << 8) | 0x01u, se.rca << 16, csd)) {
++		printf("SWEET eMMC: SD CMD9 failed (rca %u)\n", se.rca);
++		return ENXIO;
++	}
++	if ((csd[0] >> 30) == 1) {                    /* CSD v2 (SDHC/SDXC) */
++		uint32_t csize = ((csd[1] & 0x3fu) << 16) | (csd[2] >> 16);
++		se.card_sectors = ((uint64_t)csize + 1) * 1024;
++	} else {                                     /* CSD v1 */
++		uint32_t bl_len = (csd[1] >> 16) & 0xf;
++		uint32_t csize = ((csd[1] & 0x3ffu) << 2) | (csd[2] >> 30);
++		uint32_t mult = (csd[3] >> 15) & 7;
++		se.card_sectors = (((uint64_t)csize + 1) << (mult + 2 + bl_len)) / SECTOR;
++	}
++	if (cmd_resp(CMD_R1B(7), se.rca << 16, resp) || ((resp[0] >> 9) & 0xf) != 4) {
++		printf("SWEET eMMC: SD CMD7 failed (resp 0x%x)\n", resp[0]);
++		return ENXIO;
++	}
++	if (cmd_resp(CMD_R1(55), 0, NULL) || cmd_resp(CMD_R1(6), 2, resp)) {
++		printf("SWEET eMMC: SD ACMD6 4-bit failed\n");
++		return ENXIO;
++	}
++	hc_wr(HOSTCTL, (hc_rd(HOSTCTL) & ~0x1eu) | 0x12u);   /* ADMA2 + 4-bit bus */
++	hc_wr(CLKCTL, (1u << 8) | (1u << 2));          /* operational clock */
++	for (i = 0; i < 10000 && !(hc_rd(CLKCTL) & (1u << 1)); i++) {
++		delay(1);
++	}
++	printf("SWEET eMMC: SD card RCA %u, %llu MiB (caps0 0x%x)\n", se.rca,
++	    se.card_sectors * SECTOR >> 20, hc_rd(CAPS0));
++	return 0;
++}
++
+ static int
+ take_over_host(void)
+ {
++	if (se.is_sd) {
++		return sd_take_over();
++	}
+ 	uint32_t apps = *(volatile uint32_t *)(se.gcc + GCC_APPS_CBCR);
+ 	uint32_t ahb = *(volatile uint32_t *)(se.gcc + GCC_AHB_CBCR);
+ 	if ((apps | ahb) & (1u << 31)) {
+@@ -439,10 +593,20 @@ find_partition(const char *want)
+ 	if (error) {
+ 		return error;
+ 	}
++	uint64_t fb_first = 0, fb_last = 0;
+ 	for (uint32_t i = 0; i < nent; i++) {
+ 		const uint8_t *e = b + i * esz;
+ 		char name[37];
+ 		unsigned c;
++		if (!fb_first) {
++			uint64_t f0, l0;
++			memcpy(&f0, e + 32, 8);
++			memcpy(&l0, e + 40, 8);
++			if (f0 && l0 >= f0 && l0 <= last_lba) {
++				fb_first = f0;
++				fb_last = l0;
++			}
++		}
+ 		for (c = 0; c < 36; c++) {
+ 			uint16_t ch = (uint16_t)(e[56 + 2 * c] | e[57 + 2 * c] << 8);
+ 			if (ch == 0 || ch > 0x7f) {
+@@ -465,6 +629,16 @@ find_partition(const char *want)
+ 		se.nsect = se.part_nsect;
+ 		return 0;
+ 	}
++	if (se.is_sd && fb_first) {
++		/* SD cards are usually one exFAT partition with no usable GPT
++		 * name: sweetsd uses the first real partition. */
++		se.first = fb_first;
++		se.part_nsect = fb_last - fb_first + 1;
++		se.nsect = se.part_nsect;
++		printf("SWEET eMMC: SD using first partition at 0x%llx (%llu MiB)\n",
++		    se.first, se.nsect * SECTOR >> 20);
++		return 0;
++	}
+ 	printf("SWEET eMMC: no GPT partition named \"%s\"\n", want);
+ 	return ENOENT;
+ }
+@@ -708,9 +882,17 @@ sweet_emmc_init(void)
+ 	PE_parse_boot_argn("emmcroot", want, sizeof(want));
+ 	uint32_t rw = 0;
+ 	PE_parse_boot_argn("emmcrw", &rw, sizeof(rw));
++	uint32_t sdmode = 0;
++	PE_parse_boot_argn("sweetsd", &sdmode, sizeof(sdmode));
++	se.is_sd = (sdmode != 0);
+ 
+-	se.regs = ml_io_map(reg[0], reg[1]);
+-	se.gcc = ml_io_map(GCC_SDCC1_PA, 0x1000);
++	if (se.is_sd) {
++		se.regs = ml_io_map(SDHC2_PA, 0x1000);
++		se.gcc = ml_io_map(GCC_SDCC2_PA, 0x1000);
++	} else {
++		se.regs = ml_io_map(reg[0], reg[1]);
++		se.gcc = ml_io_map(GCC_SDCC1_PA, 0x1000);
++	}
+ 	if (kmem_alloc_contig(kernel_map, &se.dma, DMA_SIZE, PAGE_MASK, 0, 0,
+ 	    KMA_DATA | KMA_ZERO | KMA_PERMANENT, VM_KERN_MEMORY_IOKIT) != KERN_SUCCESS) {
+ 		printf("SWEET eMMC: no contiguous DMA memory\n");
+@@ -787,6 +969,9 @@ static unsigned part_cached;
+ static int
+ part_lookup(const char *want, uint64_t *first, uint64_t *sectors)
+ {
++	if (se.is_sd) {
++		return ENOENT;   /* modem firmware partitions are on the eMMC */
++	}
+ 	for (unsigned i = 0; i < part_cached; i++) {
+ 		if (strcmp(part_cache[i].name, want) == 0) {
+ 			*first = part_cache[i].first;
