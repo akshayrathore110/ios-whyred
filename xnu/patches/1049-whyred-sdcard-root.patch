@@ -62,7 +62,7 @@ index 2472f90..f43db0e 100755
  /* After a failed transfer: stop any open-ended read and wait for the card to return to tran. */
  static void
  recover(void)
-@@ -368,9 +407,124 @@ emmc_write_mapped(uint64_t ls, uint32_t count)
+@@ -368,9 +407,133 @@ emmc_write_mapped(uint64_t ls, uint32_t count)
  	return emmc_xfer(se.first + ps, count, true);
  }
  
@@ -77,8 +77,10 @@ index 2472f90..f43db0e 100755
 +sd_take_over(void)
 +{
 +	uint32_t resp[4] = {0};
++	uint32_t present;
 +	unsigned i;
 +
++	printf("SWEET SD TEST: SDCC2 takeover entered\n");
 +	hc_wr(GCC_APPS_CBCR, hc_rd(GCC_APPS_CBCR) | 1u);
 +	hc_wr(GCC_AHB_CBCR, hc_rd(GCC_AHB_CBCR) | 1u);
 +	hc_wr(GCC_SDCC2_CFG_RCGR, 0x1u);              /* XO source, as the QUP1 setup */
@@ -91,6 +93,9 @@ index 2472f90..f43db0e 100755
 +		}
 +		delay(1);
 +	}
++	printf("SWEET SD TEST: SDCC2 clocks apps=0x%x ahb=0x%x\n",
++	    *(volatile uint32_t *)(se.gcc + GCC_APPS_CBCR),
++	    *(volatile uint32_t *)(se.gcc + GCC_AHB_CBCR));
 +	if ((*(volatile uint32_t *)(se.gcc + GCC_APPS_CBCR) & (1u << 31)) ||
 +	    (*(volatile uint32_t *)(se.gcc + GCC_AHB_CBCR) & (1u << 31))) {
 +		printf("SWEET eMMC: SDCC2 clocks stay off (apps 0x%x ahb 0x%x)\n",
@@ -98,8 +103,10 @@ index 2472f90..f43db0e 100755
 +		    *(volatile uint32_t *)(se.gcc + GCC_AHB_CBCR));
 +		return ENXIO;
 +	}
-+	if (!(hc_rd(PRESENT) & PRESENT_CARD_PRESENT)) {
-+		printf("SWEET eMMC: no SD card (present 0x%x)\n", hc_rd(PRESENT));
++	present = hc_rd(PRESENT);
++	printf("SWEET SD TEST: PRESENT=0x%x\n", present);
++	if (!(present & PRESENT_CARD_PRESENT)) {
++		printf("SWEET eMMC: no SD card (present 0x%x)\n", present);
 +		return ENXIO;
 +	}
 +	hc_wr(CLKCTL, hc_rd(CLKCTL) | (7u << 24));    /* reset cmd/dat/all */
@@ -119,10 +126,12 @@ index 2472f90..f43db0e 100755
 +	hc_wr(INTEN, hc_rd(INTEN) | 0xf3ff0003u);
 +	hc_wr(INTSTS, 0xffffffffu);
 +
++	printf("SWEET SD TEST: CMD0 start\n");
 +	if (cmd_resp(0u, 0, NULL)) {                 /* CMD0 GO_IDLE */
 +		printf("SWEET eMMC: SD CMD0 failed\n");
 +		return ENXIO;
 +	}
++	printf("SWEET SD TEST: CMD0 OK\n");
 +	if (cmd_resp(CMD_R1(8), 0x1aau, resp) || (resp[0] & 0xffu) != 0xaau) {
 +		printf("SWEET eMMC: SD CMD8 failed (resp 0x%x)\n", resp[0]);
 +		return ENXIO;
@@ -187,7 +196,7 @@ index 2472f90..f43db0e 100755
  	uint32_t apps = *(volatile uint32_t *)(se.gcc + GCC_APPS_CBCR);
  	uint32_t ahb = *(volatile uint32_t *)(se.gcc + GCC_AHB_CBCR);
  	if ((apps | ahb) & (1u << 31)) {
-@@ -439,10 +593,20 @@ find_partition(const char *want)
+@@ -439,10 +602,20 @@ find_partition(const char *want)
  	if (error) {
  		return error;
  	}
@@ -208,7 +217,7 @@ index 2472f90..f43db0e 100755
  		for (c = 0; c < 36; c++) {
  			uint16_t ch = (uint16_t)(e[56 + 2 * c] | e[57 + 2 * c] << 8);
  			if (ch == 0 || ch > 0x7f) {
-@@ -465,6 +629,16 @@ find_partition(const char *want)
+@@ -465,6 +638,16 @@ find_partition(const char *want)
  		se.nsect = se.part_nsect;
  		return 0;
  	}
@@ -225,13 +234,15 @@ index 2472f90..f43db0e 100755
  	printf("SWEET eMMC: no GPT partition named \"%s\"\n", want);
  	return ENOENT;
  }
-@@ -708,9 +882,17 @@ sweet_emmc_init(void)
+@@ -708,9 +891,20 @@ sweet_emmc_init(void)
++	printf("SWEET SD TEST: root device init entered\n");
  	PE_parse_boot_argn("emmcroot", want, sizeof(want));
  	uint32_t rw = 0;
  	PE_parse_boot_argn("emmcrw", &rw, sizeof(rw));
 +	uint32_t sdmode = 0;
 +	PE_parse_boot_argn("sweetsd", &sdmode, sizeof(sdmode));
 +	se.is_sd = (sdmode != 0);
++	printf("SWEET SD TEST: sweetsd=%u emmcrw=%u\n", sdmode, rw);
  
 -	se.regs = ml_io_map(reg[0], reg[1]);
 -	se.gcc = ml_io_map(GCC_SDCC1_PA, 0x1000);
@@ -242,10 +253,11 @@ index 2472f90..f43db0e 100755
 +		se.regs = ml_io_map(reg[0], reg[1]);
 +		se.gcc = ml_io_map(GCC_SDCC1_PA, 0x1000);
 +	}
++	printf("SWEET SD TEST: controller registers mapped\n");
  	if (kmem_alloc_contig(kernel_map, &se.dma, DMA_SIZE, PAGE_MASK, 0, 0,
  	    KMA_DATA | KMA_ZERO | KMA_PERMANENT, VM_KERN_MEMORY_IOKIT) != KERN_SUCCESS) {
  		printf("SWEET eMMC: no contiguous DMA memory\n");
-@@ -787,6 +969,9 @@ static unsigned part_cached;
+@@ -787,6 +981,9 @@ static unsigned part_cached;
  static int
  part_lookup(const char *want, uint64_t *first, uint64_t *sectors)
  {
