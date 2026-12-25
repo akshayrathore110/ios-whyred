@@ -1,13 +1,15 @@
 diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
 --- a/bsd/kern/bsd_init.c
 +++ b/bsd/kern/bsd_init.c
-@@ -865,6 +865,11 @@
+@@ -865,6 +865,13 @@
  	net_init_run();
  #endif /* NETWORKING */
  
 +#if defined(ARM64_BOARD_CONFIG_SWEET)
++	printf("SWEET USB: bsd_init checkpoint before early probe\n");
 +	extern void sweet_emmc_usb_early_start(void);
 +	sweet_emmc_usb_early_start();
++	printf("SWEET USB: bsd_init early probe request returned\n");
 +#endif
 +
  	bsd_init_kprintf("calling inittodr\n");
@@ -16,7 +18,18 @@ diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
 diff --git a/bsd/dev/sweet_emmc.c b/bsd/dev/sweet_emmc.c
 --- a/bsd/dev/sweet_emmc.c
 +++ b/bsd/dev/sweet_emmc.c
-@@ -1110,24 +1110,34 @@
+@@ -991,8 +991,10 @@
+ /* USB (bsd/dev/sweet_usb.c) in its own thread: a bus hang there must not stop the root mount. */
+ static void
+ sweet_emmc_usb_thread(__unused void *arg, __unused wait_result_t wr)
+ {
++	printf("SWEET USB: probe thread entered\n");
+ 	sweet_usb_probe();
++	printf("SWEET USB: probe thread returned\n");
+ }
+ 
+ /* Keys (bsd/dev/sweet_keys.c, PMIC over SPMI) in their own thread, for the same reason. */
+@@ -1110,24 +1110,36 @@
  }
  
  /* Root device for rd=emmcroot0 (IOFindBSDRoot). */
@@ -25,6 +38,7 @@ diff --git a/bsd/dev/sweet_emmc.c b/bsd/dev/sweet_emmc.c
 +void
 +sweet_emmc_usb_early_start(void)
 +{
++	printf("SWEET USB: early helper entered\n");
 +	if (usb_started) {
 +		return;
 +	}
@@ -35,6 +49,7 @@ diff --git a/bsd/dev/sweet_emmc.c b/bsd/dev/sweet_emmc.c
 +		return;
 +	}
 +	usb_started = true;
++	printf("SWEET USB: early probe thread started\n");
 +	thread_deallocate(t);
 +}
 +
