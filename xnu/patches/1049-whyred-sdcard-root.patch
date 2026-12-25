@@ -2,7 +2,7 @@ diff --git a/bsd/dev/sweet_emmc.c b/bsd/dev/sweet_emmc.c
 index 2472f90..f43db0e 100755
 --- a/bsd/dev/sweet_emmc.c
 +++ b/bsd/dev/sweet_emmc.c
-@@ -58,6 +58,16 @@ extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
+@@ -58,6 +58,15 @@ extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
  #define GCC_APPS_CBCR           0x004u
  #define GCC_AHB_CBCR            0x008u
  
@@ -14,7 +14,6 @@ index 2472f90..f43db0e 100755
 +#define RESP1                   0x14
 +#define RESP2                   0x18
 +#define RESP3                   0x1c
-+#define PRESENT_CARD_PRESENT    (1u << 18)
 +
  /* SDHCI standard registers */
  #define BLKSZ_CNT               0x04
@@ -62,7 +61,7 @@ index 2472f90..f43db0e 100755
  /* After a failed transfer: stop any open-ended read and wait for the card to return to tran. */
  static void
  recover(void)
-@@ -368,9 +407,133 @@ emmc_write_mapped(uint64_t ls, uint32_t count)
+@@ -368,9 +407,129 @@ emmc_write_mapped(uint64_t ls, uint32_t count)
  	return emmc_xfer(se.first + ps, count, true);
  }
  
@@ -104,11 +103,7 @@ index 2472f90..f43db0e 100755
 +		return ENXIO;
 +	}
 +	present = hc_rd(PRESENT);
-+	printf("SWEET SD TEST: PRESENT=0x%x\n", present);
-+	if (!(present & PRESENT_CARD_PRESENT)) {
-+		printf("SWEET eMMC: no SD card (present 0x%x)\n", present);
-+		return ENXIO;
-+	}
++	printf("SWEET SD TEST: PRESENT=0x%x (advisory; checking CMD0)\n", present);
 +	hc_wr(CLKCTL, hc_rd(CLKCTL) | (7u << 24));    /* reset cmd/dat/all */
 +	for (i = 0; i < 100000 && (hc_rd(CLKCTL) & (7u << 24)); i++) {
 +		delay(1);
