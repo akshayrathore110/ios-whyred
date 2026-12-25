@@ -1,0 +1,65 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -865,6 +865,11 @@
+ 	net_init_run();
+ #endif /* NETWORKING */
+ 
++#if defined(ARM64_BOARD_CONFIG_SWEET)
++	extern void sweet_emmc_usb_early_start(void);
++	sweet_emmc_usb_early_start();
++#endif
++
+ 	bsd_init_kprintf("calling inittodr\n");
+ 	inittodr(0);
+ 
+diff --git a/bsd/dev/sweet_emmc.c b/bsd/dev/sweet_emmc.c
+--- a/bsd/dev/sweet_emmc.c
++++ b/bsd/dev/sweet_emmc.c
+@@ -1110,24 +1110,34 @@
+ }
+ 
+ /* Root device for rd=emmcroot0 (IOFindBSDRoot). */
++static bool usb_started;
++
++void
++sweet_emmc_usb_early_start(void)
++{
++	if (usb_started) {
++		return;
++	}
++	thread_t t;
++	kern_return_t kr = kernel_thread_start(sweet_emmc_usb_thread, NULL, &t);
++	if (kr != KERN_SUCCESS) {
++		printf("SWEET USB: early probe thread failed: %d\n", kr);
++		return;
++	}
++	usb_started = true;
++	thread_deallocate(t);
++}
++
+ int sweet_emmc_rootdev(dev_t *dev);
+ 
+ int
+ sweet_emmc_rootdev(dev_t *dev)
+ {
+-	/*
+-	 * Start USB (and keys) before the host init: if SDCC2/eMMC init
+-	 * hangs or fails, the live log must still stream so the failure
+-	 * is diagnosable. Previously both waited for a successful init,
+-	 * so a hung SD probe took USB down with it.
+-	 */
+-	static bool usb_started;
+-	if (!usb_started) {
+-		usb_started = true;
++	static bool keys_started;
++	sweet_emmc_usb_early_start();
++	if (!keys_started) {
++		keys_started = true;
+ 		thread_t t;
+-		if (kernel_thread_start(sweet_emmc_usb_thread, NULL, &t) == KERN_SUCCESS) {
+-			thread_deallocate(t);
+-		}
+ 		if (kernel_thread_start(sweet_emmc_keys_thread, NULL, &t) == KERN_SUCCESS) {
+ 			thread_deallocate(t);
+ 		}
