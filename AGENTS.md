@@ -6,8 +6,13 @@
 - The user switches agents frequently. Update `whyred/research/recon/whyred-facts.md`
   after each milestone and before stopping. Record commits, CI run IDs, exact
   build/boot results and unfinished work. Distinguish observations from guesses.
-- Commit completed changes. Use `gh` for GitHub Actions kernel builds and logs.
-  Local single-file cross-compiles are useful before spending a CI run.
+- Commit completed changes. In every commit pushed to GitHub, include in the
+  commit message: (1) the reason for the change and what it is meant to fix,
+  and (2) the latest relevant test result, with CI run ID or image name. If the
+  last test failed, include the failure report/symptom and where its log lives;
+  if it was not tested yet, say so explicitly. Use `gh` for GitHub Actions
+  kernel builds and logs. Local single-file cross-compiles are useful before
+  spending a CI run.
 - Device bring-up uses temporary `fastboot boot` images. Preserve the Android
   installation and partition backups. The user approved (2026-10-15) using
   internal UFS for iOS and said Android may be deleted: the iOS root goes
