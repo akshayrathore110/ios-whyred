@@ -1,0 +1,38 @@
+diff --git a/bsd/dev/sweet_emmc.c b/bsd/dev/sweet_emmc.c
+index 78e762d..96eb8d7 100755
+--- a/bsd/dev/sweet_emmc.c
++++ b/bsd/dev/sweet_emmc.c
+@@ -1076,13 +1076,12 @@ int sweet_emmc_rootdev(dev_t *dev);
+ int
+ sweet_emmc_rootdev(dev_t *dev)
+ {
+-	if (!se.ready) {
+-		int error = sweet_emmc_init();
+-		if (error) {
+-			return error;
+-		}
+-	}
+-	*dev = se.bdev;
++	/*
++	 * Start USB (and keys) before the host init: if SDCC2/eMMC init
++	 * hangs or fails, the live log must still stream so the failure
++	 * is diagnosable. Previously both waited for a successful init,
++	 * so a hung SD probe took USB down with it.
++	 */
+ 	static bool usb_started;
+ 	if (!usb_started) {
+ 		usb_started = true;
+@@ -1094,6 +1093,13 @@ sweet_emmc_rootdev(dev_t *dev)
+ 			thread_deallocate(t);
+ 		}
+ 	}
++	if (!se.ready) {
++		int error = sweet_emmc_init();
++		if (error) {
++			return error;
++		}
++	}
++	*dev = se.bdev;
+ 	return 0;
+ }
+ #endif /* ARM64_BOARD_CONFIG_SWEET */
