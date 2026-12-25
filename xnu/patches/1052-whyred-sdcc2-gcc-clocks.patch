@@ -1,0 +1,135 @@
+diff --git a/bsd/dev/sweet_emmc.c b/bsd/dev/sweet_emmc.c
+index f57587c..a72a920 100755
+--- a/bsd/dev/sweet_emmc.c
++++ b/bsd/dev/sweet_emmc.c
+@@ -156,6 +156,18 @@ hc_wr(uint32_t off, uint32_t v)
+ 	*(volatile uint32_t *)(se.regs + off) = v;
+ }
+ 
++static inline uint32_t
++gcc_rd(uint32_t off)
++{
++	return *(volatile uint32_t *)(se.gcc + off);
++}
++
++static inline void
++gcc_wr(uint32_t off, uint32_t v)
++{
++	*(volatile uint32_t *)(se.gcc + off) = v;
++}
++
+ static uint64_t
+ deadline_in(uint64_t ns)
+ {
+@@ -173,14 +185,20 @@ deadline_in(uint64_t ns)
+ static event_t emmc_sleep_chan;
+ 
+ static void
+-emmc_poll_sleep(void)
++emmc_sleep_us(uint32_t us)
+ {
+ 	uint64_t deadline;
+-	clock_interval_to_deadline(100, NSEC_PER_USEC, &deadline);
++	clock_interval_to_deadline(us, NSEC_PER_USEC, &deadline);
+ 	(void)assert_wait_deadline(&emmc_sleep_chan, THREAD_UNINT, deadline);
+ 	thread_block(THREAD_CONTINUE_NULL);
+ }
+ 
++static void
++emmc_poll_sleep(void)
++{
++	emmc_sleep_us(100);
++}
++
+ static void
+ reset_cmd_dat(void)
+ {
+@@ -288,7 +306,7 @@ recover(void)
+ 		if (cmd_nodata(CMD_R1(13), se.rca << 16, &st) == 0 && ((st >> 9) & 0xf) == 4) {
+ 			return;
+ 		}
+-		delay(1000);
++		emmc_sleep_us(1000);
+ 	}
+ 	printf("SWEET eMMC: card did not return to tran (status 0x%x)\n", st);
+ }
+@@ -439,26 +457,30 @@ sd_take_over(void)
+ 	unsigned i;
+ 
+ 	printf("SWEET SD TEST: SDCC2 takeover entered\n");
+-	hc_wr(GCC_APPS_CBCR, hc_rd(GCC_APPS_CBCR) | 1u);
+-	hc_wr(GCC_AHB_CBCR, hc_rd(GCC_AHB_CBCR) | 1u);
+-	hc_wr(GCC_SDCC2_CFG_RCGR, 0x1u);              /* XO source, as the QUP1 setup */
+-	hc_wr(GCC_SDCC2_CMD_RCGR, hc_rd(GCC_SDCC2_CMD_RCGR) | 1u);
++	/*
++	 * These are GCC registers (se.gcc), not SDCC2 host registers (se.regs):
++	 * hc_wr() here wrote BLKSZ/ARG/RESP and left the SDCC2 clocks gated, so
++	 * the host access below could hang the bus before USB came up.
++	 */
++	gcc_wr(GCC_APPS_CBCR, gcc_rd(GCC_APPS_CBCR) | 1u);
++	gcc_wr(GCC_AHB_CBCR, gcc_rd(GCC_AHB_CBCR) | 1u);
++	gcc_wr(GCC_SDCC2_CFG_RCGR, 0x1u);              /* XO source, as the QUP1 setup */
++	gcc_wr(GCC_SDCC2_CMD_RCGR, gcc_rd(GCC_SDCC2_CMD_RCGR) | 1u);
+ 	for (i = 0; i < 5000; i++) {
+-		if (!(*(volatile uint32_t *)(se.gcc + GCC_APPS_CBCR) & (1u << 31)) &&
+-		    !(*(volatile uint32_t *)(se.gcc + GCC_AHB_CBCR) & (1u << 31)) &&
+-		    !(*(volatile uint32_t *)(se.gcc + GCC_SDCC2_CMD_RCGR) & 1u)) {
++		if (!(gcc_rd(GCC_APPS_CBCR) & (1u << 31)) &&
++		    !(gcc_rd(GCC_AHB_CBCR) & (1u << 31)) &&
++		    !(gcc_rd(GCC_SDCC2_CMD_RCGR) & 1u)) {
+ 			break;
+ 		}
+-		delay(1);
+-	}
+-	printf("SWEET SD TEST: SDCC2 clocks apps=0x%x ahb=0x%x\n",
+-	    *(volatile uint32_t *)(se.gcc + GCC_APPS_CBCR),
+-	    *(volatile uint32_t *)(se.gcc + GCC_AHB_CBCR));
+-	if ((*(volatile uint32_t *)(se.gcc + GCC_APPS_CBCR) & (1u << 31)) ||
+-	    (*(volatile uint32_t *)(se.gcc + GCC_AHB_CBCR) & (1u << 31))) {
+-		printf("SWEET eMMC: SDCC2 clocks stay off (apps 0x%x ahb 0x%x)\n",
+-		    *(volatile uint32_t *)(se.gcc + GCC_APPS_CBCR),
+-		    *(volatile uint32_t *)(se.gcc + GCC_AHB_CBCR));
++		emmc_sleep_us(1);
++	}
++	printf("SWEET SD TEST: SDCC2 clocks apps=0x%x ahb=0x%x rcg=0x%x\n",
++	    gcc_rd(GCC_APPS_CBCR), gcc_rd(GCC_AHB_CBCR), gcc_rd(GCC_SDCC2_CMD_RCGR));
++	if ((gcc_rd(GCC_APPS_CBCR) & (1u << 31)) ||
++	    (gcc_rd(GCC_AHB_CBCR) & (1u << 31)) ||
++	    (gcc_rd(GCC_SDCC2_CMD_RCGR) & 1u)) {
++		printf("SWEET eMMC: SDCC2 clocks/RCG stay off (apps 0x%x ahb 0x%x rcg 0x%x)\n",
++		    gcc_rd(GCC_APPS_CBCR), gcc_rd(GCC_AHB_CBCR), gcc_rd(GCC_SDCC2_CMD_RCGR));
+ 		return ENXIO;
+ 	}
+ 	present = hc_rd(PRESENT);
+@@ -469,11 +491,11 @@ sd_take_over(void)
+ 	}
+ 	hc_wr(CLKCTL, hc_rd(CLKCTL) | (7u << 24));    /* reset cmd/dat/all */
+ 	for (i = 0; i < 100000 && (hc_rd(CLKCTL) & (7u << 24)); i++) {
+-		delay(1);
++		emmc_sleep_us(1);
+ 	}
+ 	hc_wr(CLKCTL, (24u << 8) | (1u << 2));        /* ~400 kHz init clock */
+ 	for (i = 0; i < 10000 && !(hc_rd(CLKCTL) & (1u << 1)); i++) {
+-		delay(1);
++		emmc_sleep_us(1);
+ 	}
+ 	if (!(hc_rd(CAPS0) & (1u << 19))) {
+ 		printf("SWEET eMMC: SD host has no ADMA2 (caps0 0x%x)\n", hc_rd(CAPS0));
+@@ -502,7 +524,7 @@ sd_take_over(void)
+ 		    (resp[0] & (1u << 31))) {
+ 			break;
+ 		}
+-		delay(1000);
++		emmc_sleep_us(1000);
+ 	}
+ 	if (!(resp[0] & (1u << 31))) {
+ 		printf("SWEET eMMC: SD ACMD41 never ready (ocr 0x%x)\n", resp[0]);
+@@ -538,7 +560,7 @@ sd_take_over(void)
+ 	hc_wr(HOSTCTL, (hc_rd(HOSTCTL) & ~0x1eu) | 0x12u);   /* ADMA2 + 4-bit bus */
+ 	hc_wr(CLKCTL, (1u << 8) | (1u << 2));          /* operational clock */
+ 	for (i = 0; i < 10000 && !(hc_rd(CLKCTL) & (1u << 1)); i++) {
+-		delay(1);
++		emmc_sleep_us(1);
+ 	}
+ 	printf("SWEET eMMC: SD card RCA %u, %llu MiB (caps0 0x%x)\n", se.rca,
+ 	    se.card_sectors * SECTOR >> 20, hc_rd(CAPS0));
