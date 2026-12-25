@@ -1,20 +1,3 @@
-diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
---- a/bsd/kern/bsd_init.c
-+++ b/bsd/kern/bsd_init.c
-@@ -865,6 +865,13 @@
- 	net_init_run();
- #endif /* NETWORKING */
- 
-+#if defined(ARM64_BOARD_CONFIG_SWEET)
-+	printf("SWEET USB: bsd_init checkpoint before early probe\n");
-+	extern void sweet_emmc_usb_early_start(void);
-+	sweet_emmc_usb_early_start();
-+	printf("SWEET USB: bsd_init early probe request returned\n");
-+#endif
-+
- 	bsd_init_kprintf("calling inittodr\n");
- 	inittodr(0);
- 
 diff --git a/bsd/dev/sweet_emmc.c b/bsd/dev/sweet_emmc.c
 --- a/bsd/dev/sweet_emmc.c
 +++ b/bsd/dev/sweet_emmc.c
