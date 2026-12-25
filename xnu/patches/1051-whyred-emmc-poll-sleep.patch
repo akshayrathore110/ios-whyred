@@ -1,0 +1,63 @@
+diff --git a/bsd/dev/sweet_emmc.c b/bsd/dev/sweet_emmc.c
+index 96eb8d7..f57587c 100755
+--- a/bsd/dev/sweet_emmc.c
++++ b/bsd/dev/sweet_emmc.c
+@@ -164,13 +164,30 @@ deadline_in(uint64_t ns)
+ 	return mach_absolute_time() + t;
+ }
+ 
++/*
++ * Blocking poll sleep (the sweet_usb.c ud_sleep_ms pattern): on cpus=1 a
++ * busy delay() spin in these helpers can starve the USB log thread that
++ * patch 1050 starts before init, so a hung/slow SD probe would take the
++ * log down with it. Sleeping 100 us keeps every deadline identical.
++ */
++static event_t emmc_sleep_chan;
++
++static void
++emmc_poll_sleep(void)
++{
++	uint64_t deadline;
++	clock_interval_to_deadline(100, NSEC_PER_USEC, &deadline);
++	(void)assert_wait_deadline(&emmc_sleep_chan, THREAD_UNINT, deadline);
++	thread_block(THREAD_CONTINUE_NULL);
++}
++
+ static void
+ reset_cmd_dat(void)
+ {
+ 	hc_wr(CLKCTL, hc_rd(CLKCTL) | (0x6u << 24));
+ 	uint64_t until = deadline_in(100ull * NSEC_PER_MSEC);
+ 	while ((hc_rd(CLKCTL) & (0x6u << 24)) && mach_absolute_time() < until) {
+-		delay(1);
++		emmc_poll_sleep();
+ 	}
+ }
+ 
+@@ -189,7 +206,7 @@ wait_int(uint32_t want, uint64_t ns, uint32_t *sts)
+ 			*sts = s;
+ 			return ETIMEDOUT;
+ 		}
+-		delay(1);
++		emmc_poll_sleep();
+ 	}
+ 	*sts = s;
+ 	return (s & INT_ERROR) ? EIO : 0;
+@@ -203,7 +220,7 @@ lines_idle(uint32_t mask)
+ 		if (mach_absolute_time() > until) {
+ 			return ETIMEDOUT;
+ 		}
+-		delay(1);
++		emmc_poll_sleep();
+ 	}
+ 	return 0;
+ }
+@@ -285,7 +302,7 @@ wait_not_busy(void)
+ 		if (mach_absolute_time() > until) {
+ 			return ETIMEDOUT;
+ 		}
+-		delay(10);
++		emmc_poll_sleep();
+ 	}
+ 	return 0;
+ }
