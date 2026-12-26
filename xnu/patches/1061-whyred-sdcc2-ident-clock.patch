@@ -1,0 +1,32 @@
+--- bsd/dev/sweet_emmc.c.1060base
++++ bsd/dev/sweet_emmc.c
+@@ -497,7 +497,7 @@
+ set_sd_power(void)
+ {
+ 	uint32_t host = hc_rd(HOSTCTL);
+-	host = (host & ~0x0000ff00u) | (0x0fu << 8); /* 3.3 V + POWER_ON */
++	host = (host & ~0x0000ff00u) | (0x01u << 8); /* POWER_ON only, as the working shim probe */
+ 	hc_wr(HOSTCTL, host);
+ 	emmc_sleep_us(10000);
+ }
+@@ -592,9 +592,19 @@
+ 	}
+ 	sd_bar(9, true);
+ 	uint32_t host = hc_rd(HOSTCTL);
+-	hc_wr(HOSTCTL, (host & ~0x0000ff00u) | (0x0fu << 8));  /* 3.3 V + POWER_ON */
++	hc_wr(HOSTCTL, (host & ~0x0000ff00u) | (0x01u << 8));  /* POWER_ON only, as the shim probe */
+ 	sd_bar(10, true);
+ 	emmc_sleep_us(10000);
++	/*
++	 * Identification clock. The shim probe enables the internal clock, waits for
++	 * it to be stable, then turns on the SD clock (divider 24) before CMD0. This
++	 * driver only set a clock after ACMD6, so CMD0 went out with no SD clock.
++	 */
++	if (sd_set_clock(24u)) {
++		printf("SWEET eMMC: SD identification clock not stable (clkctl 0x%x)\n", hc_rd(CLKCTL));
++		return ETIMEDOUT;
++	}
++	sd_bar(13, true);
+ 	if (!(hc_rd(CAPS0) & (1u << 19))) {
+ 		printf("SWEET eMMC: SD host has no ADMA2 (caps0 0x%x)\n", hc_rd(CAPS0));
+ 		return ENXIO;
