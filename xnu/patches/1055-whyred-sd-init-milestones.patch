@@ -1,0 +1,51 @@
+diff --git a/bsd/dev/sweet_emmc.c b/bsd/dev/sweet_emmc.c
+index a72a920..f9dea9a 100755
+--- a/bsd/dev/sweet_emmc.c
++++ b/bsd/dev/sweet_emmc.c
+@@ -512,10 +512,12 @@ sd_take_over(void)
+ 		return ENXIO;
+ 	}
+ 	printf("SWEET SD TEST: CMD0 OK\n");
++	printf("SWEET SD TEST: CMD8 start\n");
+ 	if (cmd_resp(CMD_R1(8), 0x1aau, resp) || (resp[0] & 0xffu) != 0xaau) {
+ 		printf("SWEET eMMC: SD CMD8 failed (resp 0x%x)\n", resp[0]);
+ 		return ENXIO;
+ 	}
++	printf("SWEET SD TEST: CMD8 OK resp=0x%x\n", resp[0]);
+ 	for (i = 0; i < 1000; i++) {
+ 		if (cmd_resp(CMD_R1(55), 0, NULL)) {
+ 			break;
+@@ -530,12 +532,14 @@ sd_take_over(void)
+ 		printf("SWEET eMMC: SD ACMD41 never ready (ocr 0x%x)\n", resp[0]);
+ 		return ENXIO;
+ 	}
++	printf("SWEET SD TEST: ACMD41 ready ocr=0x%x\n", resp[0]);
+ 	uint32_t cid[4] = {0}, csd[4] = {0};
+ 	if (cmd_resp((2u << 8) | 0x01u, 0, cid) || cmd_resp(CMD_R1(3), 0, resp)) {
+ 		printf("SWEET eMMC: SD CMD2/3 failed\n");
+ 		return ENXIO;
+ 	}
+ 	se.rca = resp[0] >> 16;
++	printf("SWEET SD TEST: CMD2/3 OK rca=%u\n", se.rca);
+ 	if (!se.rca || cmd_resp((9u << 8) | 0x01u, se.rca << 16, csd)) {
+ 		printf("SWEET eMMC: SD CMD9 failed (rca %u)\n", se.rca);
+ 		return ENXIO;
+@@ -549,14 +553,18 @@ sd_take_over(void)
+ 		uint32_t mult = (csd[3] >> 15) & 7;
+ 		se.card_sectors = (((uint64_t)csize + 1) << (mult + 2 + bl_len)) / SECTOR;
+ 	}
++	printf("SWEET SD TEST: CMD7 start\n");
+ 	if (cmd_resp(CMD_R1B(7), se.rca << 16, resp) || ((resp[0] >> 9) & 0xf) != 4) {
+ 		printf("SWEET eMMC: SD CMD7 failed (resp 0x%x)\n", resp[0]);
+ 		return ENXIO;
+ 	}
++	printf("SWEET SD TEST: CMD7 OK\n");
++	printf("SWEET SD TEST: ACMD6 start\n");
+ 	if (cmd_resp(CMD_R1(55), 0, NULL) || cmd_resp(CMD_R1(6), 2, resp)) {
+ 		printf("SWEET eMMC: SD ACMD6 4-bit failed\n");
+ 		return ENXIO;
+ 	}
++	printf("SWEET SD TEST: ACMD6 OK\n");
+ 	hc_wr(HOSTCTL, (hc_rd(HOSTCTL) & ~0x1eu) | 0x12u);   /* ADMA2 + 4-bit bus */
+ 	hc_wr(CLKCTL, (1u << 8) | (1u << 2));          /* operational clock */
+ 	for (i = 0; i < 10000 && !(hc_rd(CLKCTL) & (1u << 1)); i++) {
