@@ -98,12 +98,12 @@
 -	uint32_t sdc = ml_io_map(TLMM_PA + TLMM_SDCC2_CFG, 0x1000);
 -	uint32_t gpio = ml_io_map(TLMM_PA + TLMM_GPIO54_CFG, 0x1000);
 +	/*
-+	 * Optional TLMM pinmux (boot-arg sweetsdpin=1, default off). Patch 1056
-+	 * stored the 64-bit ml_io_map() result in a uint32_t and dereferenced
-+	 * it, which faults; the TLMM addresses are also unverified, so keep
-+	 * this off until the shim probe source confirms them.
++	 * TLMM pinmux for SDCC2 (default on; boot-arg sweetsdpin=0 disables it
++	 * for A/B testing). The shim's read-only probe needed pin setup before
++	 * the card answered. Patch 1056 stored the 64-bit ml_io_map() result in
++	 * a uint32_t and dereferenced it, which faults: use real pointers.
 +	 */
-+	uint32_t pin_cfg = 0;
++	uint32_t pin_cfg = 1;
 +	PE_parse_boot_argn("sweetsdpin", &pin_cfg, sizeof(pin_cfg));
 +	if (pin_cfg) {
 +	volatile uint32_t *sdc = (volatile uint32_t *)ml_io_map(TLMM_PA + TLMM_SDCC2_CFG, 0x1000);
