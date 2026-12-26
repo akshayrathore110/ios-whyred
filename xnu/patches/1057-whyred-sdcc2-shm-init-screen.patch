@@ -1,0 +1,139 @@
+--- bsd/dev/sweet_emmc.c.1056base	2026-12-26 17:11:31.334560792 +0530
++++ bsd/dev/sweet_emmc.c	2026-12-26 17:12:13.233614044 +0530
+@@ -52,6 +52,53 @@
+ extern kern_return_t kernel_thread_start(thread_continue_t, void *, thread_t *);
+ extern void thread_deallocate(thread_t);
+ extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
++/* Screen breadcrumbs: write directly to splash FB at 0x9c000000 (maps as Normal-NC). */
++static volatile uint32_t *sd_screen_fb;
++static void
++sd_screen_init(void)
++{
++	if (sd_screen_fb)
++		return;
++	sd_screen_fb = (volatile uint32_t *)ml_io_map(0x9c000000, 0x100000);
++}
++static void
++sd_screen_putc(char c)
++{
++	if (!sd_screen_fb)
++		return;
++	static unsigned int sx, sy;
++	if (c == '\n') {
++		sx = 0;
++		sy += 16;
++		return;
++	}
++	if (c == '\r') {
++		sx = 0;
++		return;
++	}
++	if (sx > 1024) {
++		sx = 0;
++		sy += 16;
++	}
++	if (sy > 2300)
++		return;
++	for (unsigned int gy = 0; gy < 8; gy++) {
++		uint8_t row = 0;
++		if (c >= 32 && c < 127)
++			row = (uint8_t)(0x40 | (c - 32)); /* fallback block glyph */
++		for (unsigned int gx = 0; gx < 8; gx++) {
++			uint32_t px = (row & (1u << gx)) ? 0xffffffffu : 0xff000000u;
++			sd_screen_fb[(sy + gy) * 1080 + sx + gx] = px;
++		}
++	}
++	sx += 8;
++}
++static void
++sd_screen_puts(const char *s)
++{
++	while (*s)
++		sd_screen_putc(*s++);
++}
+ 
+ /* GCC SDCC1 branch clocks: bit 31 = CLK_OFF */
+ #define GCC_SDCC1_PA            0x116000u
+@@ -461,6 +508,15 @@
+ 	return 0;
+ }
+ 
++static void
++set_sd_power(void)
++{
++	uint32_t host = hc_rd(HOSTCTL);
++	host = (host & ~0x0000ff00u) | (1u << 8);   /* POWER_ON */
++	hc_wr(HOSTCTL, host);
++	emmc_sleep_us(10000);
++}
++
+ /*
+  * SD card on SDCC2 (sweetsd=1): enable the GCC branches and the RCG on XO,
+  * reset the host, then run the SD init sequence (CMD0/8, ACMD41, CMD2/3/9/7,
+@@ -495,6 +551,7 @@
+ 	}
+ 	printf("SWEET SD TEST: SDCC2 clocks apps=0x%x ahb=0x%x rcg=0x%x\n",
+ 	    gcc_rd(GCC_APPS_CBCR), gcc_rd(GCC_AHB_CBCR), gcc_rd(GCC_SDCC2_CMD_RCGR));
++	emmc_sleep_us(2000);   /* let clocks settle before touching host regs */
+ 	if ((gcc_rd(GCC_APPS_CBCR) & (1u << 31)) ||
+ 	    (gcc_rd(GCC_AHB_CBCR) & (1u << 31)) ||
+ 	    (gcc_rd(GCC_SDCC2_CMD_RCGR) & 1u)) {
+@@ -524,8 +581,12 @@
+ 		emmc_sleep_us(1000);
+ 		uint32_t detect = *(volatile uint32_t *)(gpio + 4);
+ 		printf("SWEET SD TEST: GPIO54 input=%u (active-low)\n", detect & 1u);
++		sd_screen_putc('G'); sd_screen_putc('P'); sd_screen_putc('5'); sd_screen_putc('4'); sd_screen_putc('\n');
+ 	}
+ 
++	set_sd_power();
++	sd_screen_init();
++	sd_screen_puts("SD power on\n");
+ 	hc_wr(CLKCTL, hc_rd(CLKCTL) | (6u << 24));    /* reset cmd/dat */
+ 	for (i = 0; i < 100000 && (hc_rd(CLKCTL) & (6u << 24)); i++) {
+ 		emmc_sleep_us(1);
+@@ -552,12 +613,14 @@
+ 		return ENXIO;
+ 	}
+ 	printf("SWEET SD TEST: CMD0 OK\n");
++	sd_screen_puts("CMD0 OK\n");
+ 	printf("SWEET SD TEST: CMD8 start\n");
+ 	if (cmd_resp(CMD_R1(8), 0x1aau, resp) || (resp[0] & 0xffu) != 0xaau) {
+ 		printf("SWEET eMMC: SD CMD8 failed (resp 0x%x)\n", resp[0]);
+ 		return ENXIO;
+ 	}
+ 	printf("SWEET SD TEST: CMD8 OK resp=0x%x\n", resp[0]);
++	sd_screen_puts("CMD8 OK\n");
+ 	for (i = 0; i < 1000; i++) {
+ 		if (cmd_resp(CMD_R1(55), 0, NULL)) {
+ 			break;
+@@ -573,12 +636,14 @@
+ 		return ENXIO;
+ 	}
+ 	printf("SWEET SD TEST: ACMD41 ready ocr=0x%x\n", resp[0]);
++	sd_screen_puts("ACMD41 OK\n");
+ 	uint32_t cid[4] = {0}, csd[4] = {0};
+ 	if (cmd_resp((2u << 8) | 0x01u, 0, cid) || cmd_resp(CMD_R1(3), 0, resp)) {
+ 		printf("SWEET eMMC: SD CMD2/3 failed\n");
+ 		return ENXIO;
+ 	}
+ 	se.rca = resp[0] >> 16;
++	sd_screen_puts("CMD2/3 OK\n");
+ 	printf("SWEET SD TEST: CMD2/3 OK rca=%u\n", se.rca);
+ 	if (!se.rca || cmd_resp((9u << 8) | 0x01u, se.rca << 16, csd)) {
+ 		printf("SWEET eMMC: SD CMD9 failed (rca %u)\n", se.rca);
+@@ -609,6 +674,7 @@
+ 		return ENXIO;
+ 	}
+ 	printf("SWEET SD TEST: CMD7 OK\n");
++	sd_screen_puts("CMD7 OK\n");
+ 	printf("SWEET SD TEST: ACMD6 start\n");
+ 	if (cmd_resp(CMD_R1(55), se.rca << 16, NULL) ||
+ 	    cmd_resp(CMD_R1(6), 2, resp)) {
+@@ -616,6 +682,7 @@
+ 		return ENXIO;
+ 	}
+ 	printf("SWEET SD TEST: ACMD6 OK\n");
++	sd_screen_puts("ACMD6 OK\n");
+ 	hc_wr(HOSTCTL, (hc_rd(HOSTCTL) & ~0x1eu) | 0x12u);   /* ADMA2 + 4-bit bus */
+ 	if (sd_set_clock(1u)) {
+ 		printf("SWEET eMMC: SD operational clock did not stabilize\n");
