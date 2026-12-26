@@ -1,0 +1,52 @@
+--- bsd/dev/sweet_emmc.c.1058base
++++ bsd/dev/sweet_emmc.c
+@@ -54,13 +54,15 @@
+ extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
+ /*
+  * Screen breadcrumbs: coloured bars written straight into the splash
+- * framebuffer (0x9c000000, 1080 px stride). Bar N sits at rows 20+40*N.
++ * framebuffer (0x9d400000, 1080 px stride). Bar N sits at rows 20+40*N.
+  * White = step N started, green = step N finished. The last white bar
+  * is the step that hung or failed. No font, no USB needed.
+  * Steps: 0 enter, 1 power, 2 CMD0, 3 CMD8, 4 ACMD41, 5 CMD2/3, 6 CMD7,
+- * 7 ACMD6, 8 operational clock done.
++ * 7 ACMD6, 8 operational clock done. Extra marks between 1 and 2:
++ * 9 cmd/dat reset done, 10 power byte written, 11 caps checked,
++ * 12 interrupts enabled.
+  */
+-#define SD_FB_PA        0x9c000000u
++#define SD_FB_PA        0x9d400000u   /* whyred splash scanout (patch 0960), stride 4320 */
+ #define SD_FB_SIZE      0x400000u   /* 4 MiB = 970 rows of 1080 px */
+ static volatile uint32_t *sd_screen_fb;
+ static void
+@@ -78,7 +80,7 @@
+ 	uint32_t px = done ? 0xff00ff00u : 0xffffffffu;
+ 	unsigned int y0 = 20 + 40 * step;
+ 	for (unsigned int y = y0; y < y0 + 30; y++)
+-		for (unsigned int x = 0; x < 1080; x++)
++		for (unsigned int x = 900; x < 1080; x++)   /* right strip: clear of console text */
+ 			sd_screen_fb[y * 1080 + x] = px;
+ 	__builtin_arm_dsb(0xf);
+ }
+@@ -588,17 +590,21 @@
+ 		printf("SWEET eMMC: SD command/data reset timed out\n");
+ 		return ETIMEDOUT;
+ 	}
++	sd_bar(9, true);
+ 	uint32_t host = hc_rd(HOSTCTL);
+ 	hc_wr(HOSTCTL, (host & ~0x0000ff00u) | (0x0fu << 8));  /* 3.3 V + POWER_ON */
++	sd_bar(10, true);
+ 	emmc_sleep_us(10000);
+ 	if (!(hc_rd(CAPS0) & (1u << 19))) {
+ 		printf("SWEET eMMC: SD host has no ADMA2 (caps0 0x%x)\n", hc_rd(CAPS0));
+ 		return ENXIO;
+ 	}
++	sd_bar(11, true);
+ 	hc_wr(HOSTCTL, (hc_rd(HOSTCTL) & ~0x1eu) | 0x10u);   /* ADMA2 64-bit, 1-bit bus for now */
+ 	hc_wr(SIGEN, 0);
+ 	hc_wr(INTEN, hc_rd(INTEN) | 0xf3ff0003u);
+ 	hc_wr(INTSTS, 0xffffffffu);
++	sd_bar(12, true);
+ 
+ 	sd_bar(2, false);
+ 	printf("SWEET SD TEST: CMD0 start\n");

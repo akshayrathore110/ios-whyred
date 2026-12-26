@@ -1,0 +1,48 @@
+diff --git a/bsd/dev/sweet_syna.c b/bsd/dev/sweet_syna.c
+index 31c007b..2225750 100755
+--- a/bsd/dev/sweet_syna.c
++++ b/bsd/dev/sweet_syna.c
+@@ -90,7 +90,7 @@ static uint32_t maxx = 1080, maxy = 2160, flip;
+ static unsigned f12_data1_offset;   /* finger data starts at f12.data + this (data0 presence) */
+ static unsigned f12_num_objects;    /* ctrl_23 max_reported_objects, 0 = unknown */
+ static unsigned f12_data15_offset;  /* finger-presence bitmap offset, 0 if absent */
+-static unsigned f12_data15_size;    /* bitmap size in bytes, 0 if absent */
++static unsigned f12_data15_size;    /* bitmap size in bytes; 0 keeps gated reads off */
+ 
+ static inline uint32_t rd(vm_offset_t b, uint32_t o) { uint32_t v = *(volatile uint32_t *)(b + o); __asm__ volatile("dmb oshld" ::: "memory"); return v; }
+ static inline void wr(vm_offset_t b, uint32_t o, uint32_t v) { __asm__ volatile("dmb oshst" ::: "memory"); *(volatile uint32_t *)(b + o) = v; __asm__ volatile("dsb osh" ::: "memory"); }
+@@ -482,24 +482,28 @@ f12_configure(void)
+ 			rdlen = sizeof(q8);
+ 		}
+ 		if (rdlen && !rmi_read((uint16_t)(f12.query + 8), q8, rdlen)) {
+-			unsigned total = f12_num_objects ? f12_num_objects : SYNA_MAX_OBJ;
+-			f12_data1_offset = (q8[0] & 1u) ? 1 : 0;
++			f12_data1_offset = (q8[1] & 1u) ? 1 : 0;
+ 			printf("WHYRED TOUCH: F12 query8 sz %u %02x %02x %02x\n",
+ 			    q8sz, q8[0], q8[1], q8[2]);
+-			if (rdlen >= 2 && (q8[1] & 0x80u)) {
++			if (rdlen >= 3 && (q8[2] & 0x80u)) {
+ 				unsigned off = 0, b;
+ 				for (b = 0; b < 8; b++) {
+-					if (q8[0] & (1u << b)) {
++					if (q8[1] & (1u << b)) {
+ 						off++;
+ 					}
+ 				}
+ 				for (b = 0; b < 7; b++) {
+-					if (q8[1] & (1u << b)) {
++					if (q8[2] & (1u << b)) {
+ 						off++;
+ 					}
+ 				}
+ 				f12_data15_offset = off;
+-				f12_data15_size = (total + 7) / 8;
++				/* The legacy offset arithmetic counts every present data
++				 * register as one byte and overlaps data1's 8-byte finger
++				 * objects. Keep gated reads off until data15's physical
++				 * offset and layout are validated. */
++				printf("WHYRED TOUCH: F12 data15 off %u present, gated reads disabled\n",
++				    off);
+ 			}
+ 		}
+ 	}
