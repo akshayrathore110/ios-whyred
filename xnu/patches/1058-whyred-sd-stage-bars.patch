@@ -1,0 +1,285 @@
+--- bsd/dev/sweet_emmc.c.1057base
++++ bsd/dev/sweet_emmc.c
+@@ -52,52 +52,35 @@
+ extern kern_return_t kernel_thread_start(thread_continue_t, void *, thread_t *);
+ extern void thread_deallocate(thread_t);
+ extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
+-/* Screen breadcrumbs: write directly to splash FB at 0x9c000000 (maps as Normal-NC). */
++/*
++ * Screen breadcrumbs: coloured bars written straight into the splash
++ * framebuffer (0x9c000000, 1080 px stride). Bar N sits at rows 20+40*N.
++ * White = step N started, green = step N finished. The last white bar
++ * is the step that hung or failed. No font, no USB needed.
++ * Steps: 0 enter, 1 power, 2 CMD0, 3 CMD8, 4 ACMD41, 5 CMD2/3, 6 CMD7,
++ * 7 ACMD6, 8 operational clock done.
++ */
++#define SD_FB_PA        0x9c000000u
++#define SD_FB_SIZE      0x400000u   /* 4 MiB = 970 rows of 1080 px */
+ static volatile uint32_t *sd_screen_fb;
+ static void
+ sd_screen_init(void)
+ {
+ 	if (sd_screen_fb)
+ 		return;
+-	sd_screen_fb = (volatile uint32_t *)ml_io_map(0x9c000000, 0x100000);
++	sd_screen_fb = (volatile uint32_t *)ml_io_map(SD_FB_PA, SD_FB_SIZE);
+ }
+ static void
+-sd_screen_putc(char c)
++sd_bar(unsigned int step, bool done)
+ {
+-	if (!sd_screen_fb)
+-		return;
+-	static unsigned int sx, sy;
+-	if (c == '\n') {
+-		sx = 0;
+-		sy += 16;
+-		return;
+-	}
+-	if (c == '\r') {
+-		sx = 0;
++	if (!sd_screen_fb || step > 20)
+ 		return;
+-	}
+-	if (sx > 1024) {
+-		sx = 0;
+-		sy += 16;
+-	}
+-	if (sy > 2300)
+-		return;
+-	for (unsigned int gy = 0; gy < 8; gy++) {
+-		uint8_t row = 0;
+-		if (c >= 32 && c < 127)
+-			row = (uint8_t)(0x40 | (c - 32)); /* fallback block glyph */
+-		for (unsigned int gx = 0; gx < 8; gx++) {
+-			uint32_t px = (row & (1u << gx)) ? 0xffffffffu : 0xff000000u;
+-			sd_screen_fb[(sy + gy) * 1080 + sx + gx] = px;
+-		}
+-	}
+-	sx += 8;
+-}
+-static void
+-sd_screen_puts(const char *s)
+-{
+-	while (*s)
+-		sd_screen_putc(*s++);
++	uint32_t px = done ? 0xff00ff00u : 0xffffffffu;
++	unsigned int y0 = 20 + 40 * step;
++	for (unsigned int y = y0; y < y0 + 30; y++)
++		for (unsigned int x = 0; x < 1080; x++)
++			sd_screen_fb[y * 1080 + x] = px;
++	__builtin_arm_dsb(0xf);
+ }
+ 
+ /* GCC SDCC1 branch clocks: bit 31 = CLK_OFF */
+@@ -512,7 +495,7 @@
+ set_sd_power(void)
+ {
+ 	uint32_t host = hc_rd(HOSTCTL);
+-	host = (host & ~0x0000ff00u) | (1u << 8);   /* POWER_ON */
++	host = (host & ~0x0000ff00u) | (0x0fu << 8); /* 3.3 V + POWER_ON */
+ 	hc_wr(HOSTCTL, host);
+ 	emmc_sleep_us(10000);
+ }
+@@ -527,6 +510,8 @@
+ static int
+ sd_take_over(void)
+ {
++	sd_screen_init();
++	sd_bar(0, true);
+ 	uint32_t resp[4] = {0};
+ 	uint32_t present;
+ 	unsigned i;
+@@ -562,31 +547,39 @@
+ 	present = hc_rd(PRESENT);
+ 	printf("SWEET SD TEST: PRESENT=0x%x (advisory; checking CMD0)\n", present);
+ 
+-	/* Configure SDCC2 pins via TLMM before clocking the controller */
+-	uint32_t sdc = ml_io_map(TLMM_PA + TLMM_SDCC2_CFG, 0x1000);
+-	uint32_t gpio = ml_io_map(TLMM_PA + TLMM_GPIO54_CFG, 0x1000);
++	/*
++	 * Optional TLMM pinmux (boot-arg sweetsdpin=1, default off). Patch 1056
++	 * stored the 64-bit ml_io_map() result in a uint32_t and dereferenced
++	 * it, which faults; the TLMM addresses are also unverified, so keep
++	 * this off until the shim probe source confirms them.
++	 */
++	uint32_t pin_cfg = 0;
++	PE_parse_boot_argn("sweetsdpin", &pin_cfg, sizeof(pin_cfg));
++	if (pin_cfg) {
++	volatile uint32_t *sdc = (volatile uint32_t *)ml_io_map(TLMM_PA + TLMM_SDCC2_CFG, 0x1000);
++	volatile uint32_t *gpio = (volatile uint32_t *)ml_io_map(TLMM_PA + TLMM_GPIO54_CFG, 0x1000);
+ 	uint32_t sdc_mask = (3u << 14) | (7u << 6) | (3u << 11) |
+ 	    (7u << 3) | (3u << 9) | 7u;
+ 	uint32_t gpio_mask = 3u | (0xfu << 2) | (7u << 6) | (1u << 9);
+ 	if (sdc && gpio) {
+-		uint32_t sdc_value = *(volatile uint32_t *)sdc;
++		uint32_t sdc_value = *sdc;
+ 		sdc_value &= ~sdc_mask;
+ 		sdc_value |= (7u << 6) | (3u << 11) | (4u << 3) | (3u << 9) | 4u;
+-		*(volatile uint32_t *)sdc = sdc_value;
+-		uint32_t gpio_value = *(volatile uint32_t *)gpio;
++		*sdc = sdc_value;
++		uint32_t gpio_value = *gpio;
+ 		gpio_value &= ~gpio_mask;
+ 		gpio_value |= 3u;
+-		*(volatile uint32_t *)gpio = gpio_value;
++		*gpio = gpio_value;
+ 		__builtin_arm_dsb(0xf);
+ 		emmc_sleep_us(1000);
+-		uint32_t detect = *(volatile uint32_t *)(gpio + 4);
++		uint32_t detect = gpio[1];
+ 		printf("SWEET SD TEST: GPIO54 input=%u (active-low)\n", detect & 1u);
+-		sd_screen_putc('G'); sd_screen_putc('P'); sd_screen_putc('5'); sd_screen_putc('4'); sd_screen_putc('\n');
++	}
+ 	}
+ 
++	sd_bar(1, false);
+ 	set_sd_power();
+-	sd_screen_init();
+-	sd_screen_puts("SD power on\n");
++	sd_bar(1, true);
+ 	hc_wr(CLKCTL, hc_rd(CLKCTL) | (6u << 24));    /* reset cmd/dat */
+ 	for (i = 0; i < 100000 && (hc_rd(CLKCTL) & (6u << 24)); i++) {
+ 		emmc_sleep_us(1);
+@@ -596,7 +589,7 @@
+ 		return ETIMEDOUT;
+ 	}
+ 	uint32_t host = hc_rd(HOSTCTL);
+-	hc_wr(HOSTCTL, (host & ~0x0000ff00u) | (1u << 8));
++	hc_wr(HOSTCTL, (host & ~0x0000ff00u) | (0x0fu << 8));  /* 3.3 V + POWER_ON */
+ 	emmc_sleep_us(10000);
+ 	if (!(hc_rd(CAPS0) & (1u << 19))) {
+ 		printf("SWEET eMMC: SD host has no ADMA2 (caps0 0x%x)\n", hc_rd(CAPS0));
+@@ -607,20 +600,23 @@
+ 	hc_wr(INTEN, hc_rd(INTEN) | 0xf3ff0003u);
+ 	hc_wr(INTSTS, 0xffffffffu);
+ 
++	sd_bar(2, false);
+ 	printf("SWEET SD TEST: CMD0 start\n");
+ 	if (cmd_resp(0u, 0, NULL)) {                 /* CMD0 GO_IDLE */
+ 		printf("SWEET eMMC: SD CMD0 failed\n");
+ 		return ENXIO;
+ 	}
+ 	printf("SWEET SD TEST: CMD0 OK\n");
+-	sd_screen_puts("CMD0 OK\n");
++	sd_bar(2, true);
++	sd_bar(3, false);
+ 	printf("SWEET SD TEST: CMD8 start\n");
+ 	if (cmd_resp(CMD_R1(8), 0x1aau, resp) || (resp[0] & 0xffu) != 0xaau) {
+ 		printf("SWEET eMMC: SD CMD8 failed (resp 0x%x)\n", resp[0]);
+ 		return ENXIO;
+ 	}
+ 	printf("SWEET SD TEST: CMD8 OK resp=0x%x\n", resp[0]);
+-	sd_screen_puts("CMD8 OK\n");
++	sd_bar(3, true);
++	sd_bar(4, false);
+ 	for (i = 0; i < 1000; i++) {
+ 		if (cmd_resp(CMD_R1(55), 0, NULL)) {
+ 			break;
+@@ -636,14 +632,16 @@
+ 		return ENXIO;
+ 	}
+ 	printf("SWEET SD TEST: ACMD41 ready ocr=0x%x\n", resp[0]);
+-	sd_screen_puts("ACMD41 OK\n");
++	sd_bar(4, true);
++	sd_bar(5, false);
+ 	uint32_t cid[4] = {0}, csd[4] = {0};
+ 	if (cmd_resp((2u << 8) | 0x01u, 0, cid) || cmd_resp(CMD_R1(3), 0, resp)) {
+ 		printf("SWEET eMMC: SD CMD2/3 failed\n");
+ 		return ENXIO;
+ 	}
+ 	se.rca = resp[0] >> 16;
+-	sd_screen_puts("CMD2/3 OK\n");
++	sd_bar(5, true);
++	sd_bar(6, false);
+ 	printf("SWEET SD TEST: CMD2/3 OK rca=%u\n", se.rca);
+ 	if (!se.rca || cmd_resp((9u << 8) | 0x01u, se.rca << 16, csd)) {
+ 		printf("SWEET eMMC: SD CMD9 failed (rca %u)\n", se.rca);
+@@ -674,7 +672,8 @@
+ 		return ENXIO;
+ 	}
+ 	printf("SWEET SD TEST: CMD7 OK\n");
+-	sd_screen_puts("CMD7 OK\n");
++	sd_bar(6, true);
++	sd_bar(7, false);
+ 	printf("SWEET SD TEST: ACMD6 start\n");
+ 	if (cmd_resp(CMD_R1(55), se.rca << 16, NULL) ||
+ 	    cmd_resp(CMD_R1(6), 2, resp)) {
+@@ -682,12 +681,14 @@
+ 		return ENXIO;
+ 	}
+ 	printf("SWEET SD TEST: ACMD6 OK\n");
+-	sd_screen_puts("ACMD6 OK\n");
++	sd_bar(7, true);
++	sd_bar(8, false);
+ 	hc_wr(HOSTCTL, (hc_rd(HOSTCTL) & ~0x1eu) | 0x12u);   /* ADMA2 + 4-bit bus */
+ 	if (sd_set_clock(1u)) {
+ 		printf("SWEET eMMC: SD operational clock did not stabilize\n");
+ 		return ETIMEDOUT;
+ 	}
++	sd_bar(8, true);
+ 	printf("SWEET eMMC: SD card RCA %u, %llu MiB (caps0 0x%x)\n", se.rca,
+ 	    se.card_sectors * SECTOR >> 20, hc_rd(CAPS0));
+ 	return 0;
+@@ -739,16 +740,61 @@
+ 	return 0;
+ }
+ 
++/*
++ * SD cards are usually MBR, not GPT. Use the first non-empty, non-protective
++ * partition (type 0x07 exFAT on the iOS root card, start LBA 0x800).
++ * Extents in the ADT are relative to this partition's first sector.
++ */
++static int
++find_mbr_partition(uint64_t card_sectors)
++{
++	const uint8_t *b = (const uint8_t *)(se.dma + DMA_BOUNCE);
++	int error = emmc_read(0, 1);
++	if (error) {
++		return error;
++	}
++	if (b[510] != 0x55 || b[511] != 0xaa) {
++		printf("SWEET eMMC: SD has neither GPT nor MBR\n");
++		return ENXIO;
++	}
++	for (unsigned i = 0; i < 4; i++) {
++		const uint8_t *e = b + 446 + 16 * i;
++		uint32_t start, count;
++		memcpy(&start, e + 8, 4);
++		memcpy(&count, e + 12, 4);
++		if (e[4] == 0 || e[4] == 0xee || !start || !count) {
++			continue;
++		}
++		if (card_sectors && (uint64_t)start + count > card_sectors) {
++			printf("SWEET eMMC: SD MBR partition %u beyond card\n", i);
++			continue;
++		}
++		se.card_sectors = card_sectors;
++		se.first = start;
++		se.part_nsect = count;
++		se.nsect = count;
++		printf("SWEET eMMC: SD MBR partition %u type 0x%x at 0x%x (%u MiB)\n",
++		    i, e[4], start, count / 2048);
++		return 0;
++	}
++	printf("SWEET eMMC: SD MBR has no usable partition\n");
++	return ENOENT;
++}
++
+ static int
+ find_partition(const char *want)
+ {
+ 	const uint8_t *b = (const uint8_t *)(se.dma + DMA_BOUNCE);
++	const uint64_t sd_sectors = se.card_sectors;      /* CSD size, SD only */
+ 	se.card_sectors = 34;                           /* enough for the GPT until it is read */
+ 	int error = emmc_read(1, 1);
+ 	if (error) {
+ 		return error;
+ 	}
+ 	if (memcmp(b, "EFI PART", 8) != 0) {
++		if (se.is_sd) {
++			return find_mbr_partition(sd_sectors);
++		}
+ 		printf("SWEET eMMC: no GPT\n");
+ 		return ENXIO;
+ 	}
