@@ -15,7 +15,7 @@ The whyred work starts at patch 0960 and lives in `whyred/`.
 
 ## The phone runs Linux
 
-This phone's main OS is Linux, not Android: [Void Linux on Halium](https://github.com/m-obeid/whyred-void) (kernel 4.19 from LineageOS's whyred sources, Android vendor partitions for the drivers). iOS boots next to Linux and never replaces it:
+This phone's main OS is Android. iOS boots next to Linux and never replaces it:
 
 - **Home base.** Power on, a reboot, a panic or a watchdog reset all land in Linux, reachable over SSH. `whyred/tools/to-fastboot.sh` reboots Linux into fastboot with no buttons, so a full test cycle (Linux, fastboot, iOS, back to Linux) runs from the PC without touching the phone.
 - **Storage.** The iOS root is a file, `/userdata/iosroot.img`, on Linux's ext4 `userdata`. Linux copies new roots in (`push-root.sh`) and reports where the file sits on the eMMC. XNU reads and writes those sectors directly.
