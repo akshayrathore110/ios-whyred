@@ -1,5 +1,5 @@
---- bsd/dev/sweet_emmc.c.1052base	2026-12-26 16:19:44.689524568 +0530
-+++ bsd/dev/sweet_emmc.c	2026-12-26 16:23:23.999821660 +0530
+--- a/bsd/dev/sweet_emmc.c
++++ b/bsd/dev/sweet_emmc.c
 @@ -67,6 +67,9 @@
  #define RESP2                   0x18
  #define RESP3                   0x1c

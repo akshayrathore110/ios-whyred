@@ -1,5 +1,5 @@
---- bsd/dev/sweet_emmc.c.1057base
-+++ bsd/dev/sweet_emmc.c
+--- a/bsd/dev/sweet_emmc.c
++++ b/bsd/dev/sweet_emmc.c
 @@ -52,52 +52,35 @@
  extern kern_return_t kernel_thread_start(thread_continue_t, void *, thread_t *);
  extern void thread_deallocate(thread_t);

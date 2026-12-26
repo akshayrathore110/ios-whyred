@@ -1,5 +1,5 @@
---- bsd/dev/sweet_emmc.c.1056base	2026-12-26 17:11:31.334560792 +0530
-+++ bsd/dev/sweet_emmc.c	2026-12-26 17:12:13.233614044 +0530
+--- a/bsd/dev/sweet_emmc.c
++++ b/bsd/dev/sweet_emmc.c
 @@ -52,6 +52,53 @@
  extern kern_return_t kernel_thread_start(thread_continue_t, void *, thread_t *);
  extern void thread_deallocate(thread_t);

@@ -1,5 +1,5 @@
---- bsd/dev/sweet_emmc.c.1058base
-+++ bsd/dev/sweet_emmc.c
+--- a/bsd/dev/sweet_emmc.c
++++ b/bsd/dev/sweet_emmc.c
 @@ -54,13 +54,15 @@
  extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
  /*

@@ -1,5 +1,5 @@
---- bsd/dev/sweet_emmc.c.1060base
-+++ bsd/dev/sweet_emmc.c
+--- a/bsd/dev/sweet_emmc.c
++++ b/bsd/dev/sweet_emmc.c
 @@ -497,7 +497,7 @@
  set_sd_power(void)
  {
