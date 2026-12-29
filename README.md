@@ -1,7 +1,7 @@
 # ios-whyred
 
 **Apple's iOS 16 running on a Redmi Note 5 Pro.**
-
+first off all here is the handoff "https://drive.google.com/file/d/1CYELtUplKjINSsuPeZ-AqPSvCflNTPX-/view?usp=drive_link" 500 mb takes 1 gb extract and 6 gb to work properly
 This is a port of Apple's open-source XNU kernel (xnu-8796) and the **unmodified iOS 16.7.16 (20H392) userland of the iPhone X** to the Xiaomi **Redmi Note 5 Pro** (`whyred`, Qualcomm **SDM636** / Snapdragon 636). launchd, the system daemons, backboardd, SpringBoard and the stock apps run on the phone.
 
 The tree descends from two earlier ports:
