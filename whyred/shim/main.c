@@ -587,6 +587,9 @@ void shim_main(uint64_t dtb)
 		con_newline();
 		sdcard_probe();
 		con_newline();
+		puts_("waiting 10 s before XNU handoff - read screen now");
+		con_newline();
+		delay_ms(10000);
 #endif
 		puts_("xnu payload found, handing off to Gold 0x100");
 		con_newline();
