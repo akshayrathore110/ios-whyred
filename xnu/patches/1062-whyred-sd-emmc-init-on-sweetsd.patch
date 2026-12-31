@@ -1,0 +1,29 @@
+diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
+--- a/iokit/bsddev/IOKitBSDInit.cpp
++++ b/iokit/bsddev/IOKitBSDInit.cpp
+@@ -784,6 +784,23 @@
+ 	}
+ #endif
+ 
++#if defined(ARM64_BOARD_CONFIG_SWEET)
++	//
++	//	whyred: init SDCC2 if sweetsd=1 boot arg is set, even when
++	//	not booting from emmcroot0. This must run before root device
++	//	lookup so that SDCC2 is initialized and se.is_sd is set.
++	//
++	extern int sweet_emmc_init(void);
++	uint32_t sdmode = 0;
++	PE_parse_boot_argn("sweetsd", &sdmode, sizeof(sdmode));
++	if (sdmode != 0) {
++		int sd_init_error = sweet_emmc_init();
++		if (sd_init_error) {
++			IOLog("sweet_emmc_init failed: %d\n", sd_init_error);
++		}
++	}
++#endif
++
+ #if defined(ARM64_BOARD_CONFIG_SWEET)
+ //
+ //	whyred: root on a GPT partition of the internal eMMC (bsd/dev/sweet_emmc.c)
+ //
+	if (strcmp(rdBootVar, "emmcroot0") == 0) {
