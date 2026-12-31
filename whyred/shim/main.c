@@ -576,6 +576,18 @@ void shim_main(uint64_t dtb)
 	}
 #endif
 	if (payload_find(dtb, &ps, &pe)) {
+#ifdef SD_PREINIT
+		/*
+		 * Read-only SDCC2 probe before XNU, using the same proven init sdcard_probe()
+		 * uses (clocks, pins, power, CMD0..ACMD6). This never writes the card and never
+		 * aborts the boot: it only prints, so we can see whether SDCC2 responds here,
+		 * independent of whatever XNU's own SD driver does afterward.
+		 */
+		puts_("SD pre-init probe (read-only)");
+		con_newline();
+		sdcard_probe();
+		con_newline();
+#endif
 		puts_("xnu payload found, handing off to Gold 0x100");
 		con_newline();
 		handoff_end = pe;

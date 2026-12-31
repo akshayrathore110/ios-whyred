@@ -55,6 +55,12 @@ int emmc_init(void);
 int emmc_read(uint32_t lba, uint32_t count, uintptr_t dst);
 int emmc_part(const char *name, uint32_t *first, uint32_t *blocks);
 
+/* sdprobe.c */
+void sdcard_probe(void);
+
+/* usb_log.c */
+void usb_log_poll(void);
+
 /* fat.c */
 int fat_mount(const char *part);
 int fat_lookup(const char *dir, const char *name, uint32_t *clus, uint32_t *size);

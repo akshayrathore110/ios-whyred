@@ -4,6 +4,8 @@
 # ./build.sh                 diagnostics only (milestone 1)
 # ./build.sh PAYLOAD.bin     boot XNU: the payload (tools/mkpayload.py) becomes the ramdisk
 # EMMC=1 ./build.sh          read-only eMMC probe instead of the diagnostics
+# SD=1 ./build.sh            read-only SDCC2 probe instead of the diagnostics
+# SD_PREINIT=1 SD=0 ./build.sh PAYLOAD.bin   run the read-only SD probe, then boot the payload (combine with SD=0 to keep SD_PROBE unset)
 # OSM=1 ./build.sh           read-only Gold clock/voltage probe (OSM, CPRH, PLL)
 # OSM=1 OSM_TARGET=n          also bring up CPRH (open loop) + OSM and request table row n
 # CPRH_OL=1                   CPRH open loop (fused ceiling voltages) instead of the hardware closed loop
@@ -25,20 +27,22 @@ mkdir -p out
 [ -f font.h ] || python3 gen_font.py "$FONT"
 
 $CC $CFLAGS -c start.S -o out/start.o
-$CC $CFLAGS ${BOOT_MENU:+-DBOOT_MENU} ${EMMC:+-DEMMC_PROBE} ${OSM:+-DOSM_PROBE} ${MSS:+-DMSS_PROBE} ${SCALE:+-DSCALE=$SCALE} ${OSM_TARGET:+-DOSM_TARGET=$OSM_TARGET} ${GOLD_ROW:+-DGOLD_ROW=$GOLD_ROW} -c main.c -o out/main.o
+$CC $CFLAGS ${BOOT_MENU:+-DBOOT_MENU} ${EMMC:+-DEMMC_PROBE} ${SD:+-DSD_PROBE} ${SD_PREINIT:+-DSD_PREINIT} ${OSM:+-DOSM_PROBE} ${MSS:+-DMSS_PROBE} ${SCALE:+-DSCALE=$SCALE} ${OSM_TARGET:+-DOSM_TARGET=$OSM_TARGET} ${GOLD_ROW:+-DGOLD_ROW=$GOLD_ROW} -c main.c -o out/main.o
 $CC $CFLAGS ${CPRH_OL:+-DCPRH_OL} -c osm.c -o out/osm.o
 $CC $CFLAGS ${BOOT_MENU:+-DBOOT_MENU} -c xnu.c -o out/xnu.o
 $CC $CFLAGS ${BOOT_MENU:+-DBOOT_MENU} -c menu.c -o out/menu.o
 $CC $CFLAGS -c emmc.c -o out/emmc.o
+$CC $CFLAGS ${SD:+-DSD_PROBE} -c sdprobe.c -o out/sdprobe.o
+$CC $CFLAGS -c usb_log.c -o out/usb_log.o
 $CC $CFLAGS -c mss.c -o out/mss.o
 $CC $CFLAGS -c fat.c -o out/fat.o
 
 # The image runs wherever ABL loads it. Only the header's image_size may be absolute.
-abs=$($READELF -r out/main.o out/xnu.o out/menu.o out/emmc.o out/osm.o out/mss.o out/fat.o | grep -c ABS64 || true)
+abs=$($READELF -r out/main.o out/xnu.o out/menu.o out/emmc.o out/sdprobe.o out/usb_log.o out/osm.o out/mss.o out/fat.o | grep -c ABS64 || true)
 [ "$abs" = 0 ] || { echo "error: $abs absolute relocations in C objects" >&2; exit 1; }
 
 $CC $CFLAGS -static -no-pie -T shim.ld -Wl,--build-id=none -Wl,-N -Wl,--no-warn-rwx-segments \
-	out/start.o out/main.o out/xnu.o out/menu.o out/emmc.o out/osm.o out/mss.o out/fat.o -o out/shim.elf
+	out/start.o out/main.o out/xnu.o out/menu.o out/emmc.o out/sdprobe.o out/usb_log.o out/osm.o out/mss.o out/fat.o -o out/shim.elf
 $OBJCOPY -O binary out/shim.elf out/Image
 # Pad to image_size so .bss and the stacks are part of the loaded file.
 size=$((16#$($NM out/shim.elf | awk '$3=="_end"{print $1}')))
