@@ -1,10 +1,9 @@
-diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
 --- a/iokit/bsddev/IOKitBSDInit.cpp
 +++ b/iokit/bsddev/IOKitBSDInit.cpp
-@@ -784,6 +784,23 @@
+@@ -783,6 +783,24 @@
+ 		goto iofrootx;
  	}
  #endif
- 
 +#if defined(ARM64_BOARD_CONFIG_SWEET)
 +	//
 +	//	whyred: init SDCC2 if sweetsd=1 boot arg is set, even when
@@ -23,8 +22,6 @@ diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
 +	}
 +#endif
 +
+ 
  #if defined(ARM64_BOARD_CONFIG_SWEET)
  //
- //	whyred: root on a GPT partition of the internal eMMC (bsd/dev/sweet_emmc.c)
- //
-	if (strcmp(rdBootVar, "emmcroot0") == 0) {
