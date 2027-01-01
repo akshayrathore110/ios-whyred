@@ -12,14 +12,13 @@ diff --git a/bsd/dev/sweet_emmc.c b/bsd/dev/sweet_emmc.c
  	hc_wr(SIGEN, 0);
  	hc_wr(INTEN, hc_rd(INTEN) | 0xf3ff0003u);
  	hc_wr(INTSTS, 0xffffffffu);
-@@ -687,9 +687,9 @@
- 	if (cmd_resp(CMD_R1(55), 0, NULL) || cmd_resp(CMD_R1(6), 2, resp)) {
- 		printf("SWEET eMMC: SD ACMD6 4-bit failed\n");
- 		return ENXIO;
- 	}
+@@ -687,8 +687,8 @@
+ 	printf("SWEET SD TEST: ACMD6 OK\n");
+ 	sd_bar(7, true);
+ 	sd_bar(8, false);
 -	hc_wr(HOSTCTL, (hc_rd(HOSTCTL) & ~0x1eu) | 0x12u);   /* ADMA2 + 4-bit bus */
 +	hc_wr(HOSTCTL, (hc_rd(HOSTCTL) & ~0x1eu) | 0x1au);   /* ADMA2 64-bit + 4-bit bus */
- 	hc_wr(CLKCTL, (1u << 8) | (1u << 2));          /* operational clock */
- 	for (i = 0; i < 10000 && !(hc_rd(CLKCTL) & (1u << 1)); i++) {
- 		delay(1);
+ 	if (sd_set_clock(1u)) {
+ 		printf("SWEET eMMC: SD operational clock did not stabilize\n");
+ 		return ETIMEDOUT;
  	}
