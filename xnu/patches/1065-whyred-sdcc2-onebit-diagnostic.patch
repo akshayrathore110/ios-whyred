@@ -1,0 +1,48 @@
+diff --git a/bsd/dev/sweet_emmc.c b/bsd/dev/sweet_emmc.c
+--- a/bsd/dev/sweet_emmc.c
++++ b/bsd/dev/sweet_emmc.c
+@@ -698,17 +698,36 @@ sd_take_over(void)
+ 	printf("SWEET SD TEST: CMD7 OK\n");
+ 	sd_bar(6, true);
+ 	sd_bar(7, false);
+ 	printf("SWEET SD TEST: ACMD6 start\n");
+-	if (cmd_resp(CMD_R1(55), se.rca << 16, NULL) ||
+-	    cmd_resp(CMD_R1(6), 2, resp)) {
+-		printf("SWEET eMMC: SD ACMD6 4-bit failed\n");
+-		return ENXIO;
++	uint32_t onebit = 0;
++	PE_parse_boot_argn("sweetonebit", &onebit, sizeof(onebit));
++	if (onebit) {
++		printf("SWEET SD TEST: ACMD6 skipped; keeping 1-bit bus\n");
++		sd_bar(7, true);
++		sd_bar(8, false);
++	} else {
++		int cmd_error;
++		printf("SWEET SD TEST: CMD55 for ACMD6 start\n");
++		cmd_error = cmd_resp(CMD_R1(55), se.rca << 16, NULL);
++		if (cmd_error) {
++			printf("SWEET eMMC: SD CMD55 for ACMD6 failed (%d, present 0x%x)\n",
++			    cmd_error, hc_rd(PRESENT));
++			return ENXIO;
++		}
++		printf("SWEET SD TEST: CMD55 for ACMD6 OK\n");
++		printf("SWEET SD TEST: ACMD6 CMD6 start\n");
++		cmd_error = cmd_resp(CMD_R1(6), 2, resp);
++		if (cmd_error) {
++			printf("SWEET eMMC: SD ACMD6 CMD6 failed (%d, response 0x%x, present 0x%x)\n",
++			    cmd_error, resp[0], hc_rd(PRESENT));
++			return ENXIO;
++		}
++		printf("SWEET SD TEST: ACMD6 CMD6 OK response 0x%x\n", resp[0]);
++		sd_bar(7, true);
++		sd_bar(8, false);
++		hc_wr(HOSTCTL, (hc_rd(HOSTCTL) & ~0x1eu) | 0x1au);   /* ADMA2 64-bit + 4-bit bus */
+ 	}
+-	printf("SWEET SD TEST: ACMD6 OK\n");
+-	sd_bar(7, true);
+-	sd_bar(8, false);
+-	hc_wr(HOSTCTL, (hc_rd(HOSTCTL) & ~0x1eu) | 0x1au);   /* ADMA2 64-bit + 4-bit bus */
+ 	if (sd_set_clock(1u)) {
+ 		printf("SWEET eMMC: SD operational clock did not stabilize\n");
+ 		return ETIMEDOUT;
+ 	}
