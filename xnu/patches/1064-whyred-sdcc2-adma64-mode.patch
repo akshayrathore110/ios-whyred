@@ -1,0 +1,9 @@
+diff --git a/bsd/dev/sweet_emmc.c b/bsd/dev/sweet_emmc.c
+--- a/bsd/dev/sweet_emmc.c
++++ b/bsd/dev/sweet_emmc.c
+@@ -603,1 +603,1 @@
+-	hc_wr(HOSTCTL, (hc_rd(HOSTCTL) & ~0x1eu) | 0x10u);   /* ADMA2 64-bit, 1-bit bus for now */
++	hc_wr(HOSTCTL, (hc_rd(HOSTCTL) & ~0x1eu) | 0x18u);   /* ADMA2 64-bit, 1-bit bus for now */
+@@ -687,1 +687,1 @@
+-	hc_wr(HOSTCTL, (hc_rd(HOSTCTL) & ~0x1eu) | 0x12u);   /* ADMA2 + 4-bit bus */
++	hc_wr(HOSTCTL, (hc_rd(HOSTCTL) & ~0x1eu) | 0x1au);   /* ADMA2 64-bit + 4-bit bus */
