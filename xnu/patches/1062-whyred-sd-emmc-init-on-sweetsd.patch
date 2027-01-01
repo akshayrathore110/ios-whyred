@@ -1,23 +1,25 @@
 --- a/iokit/bsddev/IOKitBSDInit.cpp
 +++ b/iokit/bsddev/IOKitBSDInit.cpp
-@@ -783,6 +783,24 @@
+@@ -783,6 +783,26 @@
  		goto iofrootx;
  	}
  #endif
 +#if defined(ARM64_BOARD_CONFIG_SWEET)
-+	//
-+	//	whyred: init SDCC2 if sweetsd=1 boot arg is set, even when
-+	//	not booting from emmcroot0. This must run before root device
-+	//	lookup so that SDCC2 is initialized and se.is_sd is set.
-+	//
-+	extern int sweet_emmc_rootdev(dev_t *dev);
-+	uint32_t sdmode = 0;
-+	PE_parse_boot_argn("sweetsd", &sdmode, sizeof(sdmode));
-+	if (sdmode != 0) {
-+		dev_t sd_init_dev;
-+		int sd_init_error = sweet_emmc_rootdev(&sd_init_dev);
-+		if (sd_init_error) {
-+			IOLog("sweet_emmc_init failed: %d\n", sd_init_error);
++	{
++		//
++		//	whyred: initialize SDCC2 for sweetsd=1 before BSD root lookup.
++		//	The root selection below still uses rd=emmcroot0; this makes
++		//	the SD-backed device ready when that root name is resolved.
++		//
++		extern int sweet_emmc_rootdev(dev_t *dev);
++		uint32_t sdmode = 0;
++		PE_parse_boot_argn("sweetsd", &sdmode, sizeof(sdmode));
++		if (sdmode != 0) {
++			dev_t sd_init_dev;
++			int sd_init_error = sweet_emmc_rootdev(&sd_init_dev);
++			if (sd_init_error) {
++				IOLog("sweet_emmc_init failed: %d\n", sd_init_error);
++			}
 +		}
 +	}
 +#endif
