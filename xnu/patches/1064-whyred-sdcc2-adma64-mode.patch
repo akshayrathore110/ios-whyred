@@ -1,11 +1,12 @@
 diff --git a/bsd/dev/sweet_emmc.c b/bsd/dev/sweet_emmc.c
 --- a/bsd/dev/sweet_emmc.c
 +++ b/bsd/dev/sweet_emmc.c
-@@ -603,8 +603,8 @@
+@@ -603,9 +603,9 @@
  	if (!(hc_rd(CAPS0) & (1u << 19))) {
  		printf("SWEET eMMC: SD host has no ADMA2 (caps0 0x%x)\n", hc_rd(CAPS0));
  		return ENXIO;
  	}
+ 	sd_bar(11, true);
 -	hc_wr(HOSTCTL, (hc_rd(HOSTCTL) & ~0x1eu) | 0x10u);   /* ADMA2 64-bit, 1-bit bus for now */
 +	hc_wr(HOSTCTL, (hc_rd(HOSTCTL) & ~0x1eu) | 0x18u);   /* ADMA2 64-bit, 1-bit bus for now */
  	hc_wr(SIGEN, 0);
