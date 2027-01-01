@@ -1,5 +1,5 @@
---- bsd/dev/sweet_emmc.c.1061-2base
-+++ bsd/dev/sweet_emmc.c
+--- a/bsd/dev/sweet_emmc.c
++++ b/bsd/dev/sweet_emmc.c
 @@ -673,7 +673,15 @@
  		se.card_sectors = (((uint64_t)csize + 1) << (mult + 2 + bl_len)) / SECTOR;
  	}
