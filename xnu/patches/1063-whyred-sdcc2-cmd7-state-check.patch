@@ -1,0 +1,19 @@
+--- bsd/dev/sweet_emmc.c.1061-2base
++++ bsd/dev/sweet_emmc.c
+@@ -673,7 +673,15 @@
+ 		se.card_sectors = (((uint64_t)csize + 1) << (mult + 2 + bl_len)) / SECTOR;
+ 	}
+ 	printf("SWEET SD TEST: CMD7 start\n");
+-	if (cmd_resp(CMD_R1B(7), se.rca << 16, resp) || ((resp[0] >> 9) & 0xf) != 4) {
++	/*
++	 * CMD7 is R1b: the card holds DAT0 busy while it moves stby -> tran, and
++	 * the status word in THIS response reflects the state before that move
++	 * completes (per spec), so state 3 (stby) here is the normal, successful
++	 * case, not a failure. Only the response-level error from cmd_resp() (bad
++	 * CRC/timeout/index) means CMD7 itself failed. The real "did it reach
++	 * tran?" check is the CMD13 query below, after wait_not_busy().
++	 */
++	if (cmd_resp(CMD_R1B(7), se.rca << 16, resp)) {
+ 		printf("SWEET eMMC: SD CMD7 failed (resp 0x%x)\n", resp[0]);
+ 		return ENXIO;
+ 	}
