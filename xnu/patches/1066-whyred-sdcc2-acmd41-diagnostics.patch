@@ -1,0 +1,31 @@
+diff --git a/bsd/dev/sweet_emmc.c b/bsd/dev/sweet_emmc.c
+--- a/bsd/dev/sweet_emmc.c
++++ b/bsd/dev/sweet_emmc.c
+@@ -633,14 +633,24 @@ sd_take_over(void)
+ 	printf("SWEET SD TEST: CMD8 OK resp=0x%x\n", resp[0]);
+ 	sd_bar(3, true);
+ 	sd_bar(4, false);
++	printf("SWEET SD TEST: ACMD41 poll loop start (CLKCTL 0x%x HOSTCTL 0x%x PRESENT 0x%x)\n",
++	    hc_rd(CLKCTL), hc_rd(HOSTCTL), hc_rd(PRESENT));
+ 	for (i = 0; i < 1000; i++) {
+-		if (cmd_resp(CMD_R1(55), 0, NULL)) {
++		int cmd55_error = cmd_resp(CMD_R1(55), 0, NULL);
++		if (cmd55_error) {
++			printf("SWEET eMMC: SD ACMD41 CMD55 failed at poll %u (err %d, INTSTS 0x%x PRESENT 0x%x)\n",
++			    i, cmd55_error, hc_rd(INTSTS), hc_rd(PRESENT));
+ 			break;
+ 		}
+-		if (cmd_resp((41u << 8) | 0x02u, 0x40ff8000u, resp) == 0 &&
+-		    (resp[0] & (1u << 31))) {
++		int acmd41_error = cmd_resp((41u << 8) | 0x02u, 0x40ff8000u, resp);
++		if (acmd41_error == 0 && (resp[0] & (1u << 31))) {
++			printf("SWEET SD TEST: ACMD41 ready at poll %u ocr=0x%x\n", i, resp[0]);
+ 			break;
+ 		}
++		if (i == 0 || (i % 100) == 0 || acmd41_error) {
++			printf("SWEET SD TEST: ACMD41 poll %u err=%d ocr=0x%x INTSTS=0x%x PRESENT=0x%x CLKCTL=0x%x\n",
++			    i, acmd41_error, resp[0], hc_rd(INTSTS), hc_rd(PRESENT), hc_rd(CLKCTL));
++		}
+ 		emmc_sleep_us(1000);
+ 	}
+ 	if (!(resp[0] & (1u << 31))) {
